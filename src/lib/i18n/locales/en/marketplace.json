@@ -48,7 +48,7 @@
     "noPreview": "No preview available"
   },
   "audit": {
-    "ath": "Anthropic Trust Hub",
+    "ath": "Gen Agent Trust Hub",
     "socket": "Socket",
     "snyk": "Snyk",
     "score": "Score"
