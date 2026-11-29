@@ -573,9 +573,9 @@ mod tests {
         let home = tmp.path();
 
         // Project A: has a transcript → owner cwd is known.
-        let a = home.join(".claude/projects/-Users-zoe-Demo-Proj");
+        let a = home.join(".claude/projects/-Users-me-Demo-Proj");
         fs::create_dir_all(a.join("memory")).unwrap();
-        fs::write(a.join("s.jsonl"), "{\"cwd\":\"/Users/zoe/Demo/Proj\"}\n").unwrap();
+        fs::write(a.join("s.jsonl"), "{\"cwd\":\"/Users/me/Demo/Proj\"}\n").unwrap();
         fs::write(a.join("memory/note.md"), "x").unwrap();
 
         // Project B: memory but NO transcript → owner unknown (None).
@@ -595,7 +595,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             known.0.as_deref(),
-            Some(std::path::Path::new("/Users/zoe/Demo/Proj"))
+            Some(std::path::Path::new("/Users/me/Demo/Proj"))
         );
 
         let orphan = groups

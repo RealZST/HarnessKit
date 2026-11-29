@@ -84,7 +84,7 @@ pub fn sanitize_mcp_name(name: &str) -> String {
 ///
 /// GUI-based agents (e.g. Antigravity) do not inherit the user's shell `$PATH`,
 /// so bare command names like `npx` or `uvx` fail with ENOENT. This resolves the
-/// command to an absolute path (e.g. `/Users/zoe/.local/bin/uvx`) at deploy time.
+/// command to an absolute path (e.g. `/Users/me/.local/bin/uvx`) at deploy time.
 /// Returns the original command unchanged if resolution fails.
 pub fn resolve_command_path(command: &str) -> String {
     // Already absolute — nothing to do.
@@ -4298,10 +4298,10 @@ mod tests {
     #[cfg(not(target_os = "windows"))]
     #[test]
     fn test_build_path_for_command_includes_parent_dir() {
-        let path = build_path_for_command("/Users/zoe/.nvm/versions/node/v24.13.0/bin/npx");
+        let path = build_path_for_command("/Users/me/.nvm/versions/node/v24.13.0/bin/npx");
         assert_eq!(
             path.unwrap(),
-            "/Users/zoe/.nvm/versions/node/v24.13.0/bin:/usr/local/bin:/usr/bin:/bin"
+            "/Users/me/.nvm/versions/node/v24.13.0/bin:/usr/local/bin:/usr/bin:/bin"
         );
     }
 

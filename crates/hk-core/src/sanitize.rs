@@ -148,7 +148,7 @@ pub fn resolve_and_validate_config_path(path: &str) -> Result<String, HkError> {
         ));
     }
     // Compare canonical paths so trailing slashes, symlinks, and other
-    // surface variants (e.g. `/Users/zoe/` vs `/Users/zoe`, or a symlink
+    // surface variants (e.g. `/Users/me/` vs `/Users/me`, or a symlink
     // pointing to home) all reject as "home itself".
     let home = crate::home_dir();
     if let (Ok(rp), Ok(hp)) = (

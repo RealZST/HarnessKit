@@ -383,7 +383,7 @@ fn mcp_stdio_profile(server: &crate::adapter::McpServerEntry) -> (Vec<Permission
         }
     }
 
-    // Extract filesystem paths from args (e.g. /Users/zoe/projects or ~/workspace)
+    // Extract filesystem paths from args (e.g. /Users/me/projects or ~/workspace)
     let fs_paths: Vec<String> = server
         .args
         .iter()
@@ -2497,7 +2497,7 @@ mod tests {
         // server-filesystem takes an absolute path as a positional arg
         std::fs::write(
             dir.path().join(".claude.json"),
-            r#"{"mcpServers":{"fs":{"command":"node","args":["/Users/zoe/projects"],"env":{}}}}"#,
+            r#"{"mcpServers":{"fs":{"command":"node","args":["/Users/me/projects"],"env":{}}}}"#,
         )
         .unwrap();
         let adapter = crate::adapter::claude::ClaudeAdapter::with_home(dir.path().to_path_buf());
@@ -2509,7 +2509,7 @@ mod tests {
             .find(|p| matches!(p, Permission::FileSystem { .. }));
         assert!(fs_perm.is_some(), "expected FileSystem permission");
         if let Some(Permission::FileSystem { paths }) = fs_perm {
-            assert_eq!(paths, &vec!["/Users/zoe/projects".to_string()]);
+            assert_eq!(paths, &vec!["/Users/me/projects".to_string()]);
         }
     }
 
@@ -3425,19 +3425,19 @@ mod config_tests {
         let home = tmp.path();
 
         // Registered project → Project scope.
-        let reg = home.join(".claude/projects/-Users-zoe-Demo-Proj");
+        let reg = home.join(".claude/projects/-Users-me-Demo-Proj");
         fs::create_dir_all(reg.join("memory")).unwrap();
-        fs::write(reg.join("s.jsonl"), "{\"cwd\":\"/Users/zoe/Demo/Proj\"}\n").unwrap();
+        fs::write(reg.join("s.jsonl"), "{\"cwd\":\"/Users/me/Demo/Proj\"}\n").unwrap();
         fs::write(reg.join("memory/note.md"), "x").unwrap();
 
         // Unregistered project → Global scope (behavior preserved).
-        let unreg = home.join(".claude/projects/-Users-zoe-Other");
+        let unreg = home.join(".claude/projects/-Users-me-Other");
         fs::create_dir_all(unreg.join("memory")).unwrap();
-        fs::write(unreg.join("s.jsonl"), "{\"cwd\":\"/Users/zoe/Other\"}\n").unwrap();
+        fs::write(unreg.join("s.jsonl"), "{\"cwd\":\"/Users/me/Other\"}\n").unwrap();
         fs::write(unreg.join("memory/misc.md"), "y").unwrap();
 
         let adapter = ClaudeAdapter::with_home(home.to_path_buf());
-        let projects = vec![("Demo".to_string(), "/Users/zoe/Demo/Proj".to_string())];
+        let projects = vec![("Demo".to_string(), "/Users/me/Demo/Proj".to_string())];
         let configs = scan_agent_configs(&adapter, &projects);
 
         let note = configs.iter().find(|c| c.file_name == "note.md").unwrap();
