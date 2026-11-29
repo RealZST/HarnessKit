@@ -322,6 +322,19 @@ impl Severity {
     }
 }
 
+impl FromStr for Severity {
+    type Err = anyhow::Error;
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s.to_lowercase().as_str() {
+            "low" => Ok(Self::Low),
+            "medium" => Ok(Self::Medium),
+            "high" => Ok(Self::High),
+            "critical" => Ok(Self::Critical),
+            _ => Err(anyhow::anyhow!("unknown severity: {s}")),
+        }
+    }
+}
+
 // --- Trust Tier ---
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
