@@ -61,7 +61,7 @@ Lists extensions as a table with the columns Name, Kind, Scope, Agent, Source, S
 
 | Option | Meaning |
 |--------|---------|
-| `--kind <KIND>` | Only this kind: `skill`, `mcp`, `plugin`, `hook` or `cli`. An unrecognized value is ignored and every kind is listed. |
+| `--kind <KIND>` | Only this kind: `skill`, `mcp`, `plugin`, `hook` or `cli`. |
 | `--agent <AGENT>` | Only extensions on this agent, by id. |
 | `--pack <OWNER/REPO>` | Only extensions from this source repository. |
 | `--json` | Print JSON instead of a table. |
@@ -71,10 +71,10 @@ The JSON output has `schema_version`, `command`, `semantics` (`"grouped"`), `fil
 ## hk list agents
 
 ```bash
-hk list agents
+hk list agents [--json]
 ```
 
-Lists every supported agent and whether it is detected on this machine. It has no `--json` output.
+Lists every supported agent and whether it is detected on this machine. With `--json`, the output has `schema_version`, `command`, `count` and `rows`, and each row has `name` and `detected`.
 
 ## hk info
 
@@ -92,7 +92,7 @@ Shows one copy of an extension: name, kind, agents, scope, whether it is enabled
 ## hk audit
 
 ```bash
-hk audit [NAME] [--no-scan]
+hk audit [NAME] [--kind <KIND>] [--severity <SEVERITY>] [--no-scan]
 ```
 
 Runs the [security audit](/docs/guides/audit/) over every extension, then prints a summary line with the number of extensions scanned and how many are Safe, Low Risk and Needs Review. Each extension follows, worst score first, with its trust score and its findings. Each finding shows its severity, a message, and where it was found: a file and line, a file or folder, or the name of an MCP server, hook or CLI.
@@ -102,7 +102,9 @@ An extension installed on several agents is printed once, with the lowest score 
 | Option | Meaning |
 |--------|---------|
 | `NAME` | Print only this extension. The audit still runs over everything. A hook needs its full name, `event:matcher:command`. A name that matches nothing prints `0 extensions scanned` and exits with code 0. |
-| `--no-scan` | Skip the second scan that `audit` runs right before auditing. The scan every command runs at startup still happens. |
+| `--kind <KIND>` | Print only extensions of this kind: `skill`, `mcp`, `plugin`, `hook` or `cli`. |
+| `--severity <SEVERITY>` | Print only findings at or above this severity: `low`, `medium`, `high` or `critical`. |
+| `--no-scan` | Skip the scan that every command runs at startup, and audit the extensions HarnessKit already has on record. |
 
 ## hk enable and hk disable
 
@@ -189,7 +191,7 @@ $ hk list --pack owner/repo --json       # one source, as JSON
 }
 ```
 
-`hk list` groups extensions the way the desktop Extensions table does, so a skill installed on two agents is one row that names both. `hk list agents` has no JSON output.
+`hk list` groups extensions the way the desktop Extensions table does, so a skill installed on two agents is one row that names both.
 
 A hook's `name` in the JSON is its full name, `event:matcher:command`. Pass that name to `hk info`, `hk enable` or `hk disable`, in quotes, since a command often has spaces:
 

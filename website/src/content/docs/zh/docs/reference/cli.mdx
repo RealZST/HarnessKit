@@ -63,7 +63,7 @@ hk list [--kind <KIND>] [--agent <AGENT>] [--pack <OWNER/REPO>] [--json]
 
 | 选项 | 含义 |
 |--------|---------|
-| `--kind <KIND>` | 只列出这一类：`skill`、`mcp`、`plugin`、`hook` 或 `cli`。值无法识别时忽略此选项，照常列出所有类型。 |
+| `--kind <KIND>` | 只列出这一类：`skill`、`mcp`、`plugin`、`hook` 或 `cli`。 |
 | `--agent <AGENT>` | 只列出该 agent 上的扩展，用 id 指定。 |
 | `--pack <OWNER/REPO>` | 只列出来自该源仓库的扩展。 |
 | `--json` | 输出 JSON，而不是表格。 |
@@ -73,10 +73,10 @@ JSON 输出包含 `schema_version`、`command`、`semantics`（`"grouped"`）、
 ## hk list agents
 
 ```bash
-hk list agents
+hk list agents [--json]
 ```
 
-列出所有支持的 agent，以及这台机器上是否检测到它们。此命令没有 `--json` 输出。
+列出所有支持的 agent，以及这台机器上是否检测到它们。加上 `--json` 时，输出包含 `schema_version`、`command`、`count` 和 `rows`，每一行有 `name` 和 `detected`。
 
 ## hk info
 
@@ -94,7 +94,7 @@ hk info <NAME> [--scope <SCOPE>] [--json]
 ## hk audit
 
 ```bash
-hk audit [NAME] [--no-scan]
+hk audit [NAME] [--kind <KIND>] [--severity <SEVERITY>] [--no-scan]
 ```
 
 对所有扩展运行[安全审计](/zh/docs/guides/audit/)，然后打印一行汇总：扫描了多少个扩展，其中安全、低风险、需复核的各有多少。接着按分数从低到高逐个列出扩展，并附上信任评分和问题。每个问题显示严重程度、一条说明，以及问题所在的位置：文件和行号、文件或文件夹，或者 MCP server、hook、CLI 的名称。
@@ -104,7 +104,9 @@ hk audit [NAME] [--no-scan]
 | 选项 | 含义 |
 |--------|---------|
 | `NAME` | 只打印该扩展。审计仍会对全部扩展执行。hook 需要使用全名 `event:matcher:command`。若没有任何名称匹配，打印 `0 extensions scanned`，退出码为 0。 |
-| `--no-scan` | 跳过 `audit` 在审计前紧接着执行的第二次扫描。每个命令启动时都会执行的那次扫描不受影响。 |
+| `--kind <KIND>` | 只打印这一类扩展：`skill`、`mcp`、`plugin`、`hook` 或 `cli`。 |
+| `--severity <SEVERITY>` | 只打印严重程度不低于此值的问题：`low`、`medium`、`high` 或 `critical`。 |
+| `--no-scan` | 跳过每个命令启动时执行的扫描，直接审计 HarnessKit 已记录的扩展。 |
 
 ## hk enable 和 hk disable
 
@@ -191,7 +193,7 @@ $ hk list --pack owner/repo --json       # 某个来源的扩展，输出 JSON
 }
 ```
 
-`hk list` 与桌面应用的**扩展**表格一样合并扩展：一个 skill 安装在两个 agent 上，也只占一行，两个 agent 都列在这一行中。`hk list agents` 没有 JSON 输出。
+`hk list` 与桌面应用的**扩展**表格一样合并扩展：一个 skill 安装在两个 agent 上，也只占一行，两个 agent 都列在这一行中。
 
 hook 在 JSON 中的 `name` 是全名 `event:matcher:command`。把这个名称传给 `hk info`、`hk enable` 或 `hk disable` 时，需要加引号，因为命令中常有空格：
 

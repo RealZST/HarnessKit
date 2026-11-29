@@ -27,9 +27,9 @@ enum Commands {
     Status,
     /// List extensions
     List {
-        /// Filter by kind: skill, mcp, plugin, hook
+        /// Filter by kind: skill, mcp, plugin, hook, cli
         #[arg(long)]
-        kind: Option<String>,
+        kind: Option<ExtensionKind>,
         /// Filter by agent name
         #[arg(long)]
         agent: Option<String>,
@@ -57,13 +57,13 @@ enum Commands {
     Audit {
         /// Audit a specific extension by name
         name: Option<String>,
-        /// Filter by kind
+        /// Filter by kind: skill, mcp, plugin, hook, cli
         #[arg(long)]
-        kind: Option<String>,
-        /// Filter by minimum severity
+        kind: Option<ExtensionKind>,
+        /// Only findings at or above this severity: low, medium, high, critical
         #[arg(long)]
-        severity: Option<String>,
-        /// Skip the initial scan and sync (use existing DB state)
+        severity: Option<Severity>,
+        /// Skip the scan and sync (use existing DB state)
         #[arg(long)]
         no_scan: bool,
     },
@@ -142,14 +142,24 @@ fn main() -> Result<()> {
         return Ok(());
     }
 
+    // Rust ignores SIGPIPE, so printing into a pipe whose reader has gone
+    // (`hk list | head -1`) panics. The one-shot commands below end quietly
+    // instead; `serve` has returned above and keeps ignoring the signal.
+    #[cfg(unix)]
+    unsafe {
+        libc::signal(libc::SIGPIPE, libc::SIG_DFL);
+    }
+
     let data_dir = hk_data_dir();
     std::fs::create_dir_all(&data_dir)?;
     let store = Store::open(&data_dir.join("metadata.db"))?;
     let adapters = adapter::all_adapters();
 
     // Sync: scan all agents and upsert into store
-    let projects = store.list_project_tuples();
-    store.sync_scan(&scanner::scan_all(&adapters, &projects))?;
+    if !matches!(cli.command, Commands::Audit { no_scan: true, .. }) {
+        let projects = store.list_project_tuples();
+        store.sync_scan(&scanner::scan_all(&adapters, &projects))?;
+    }
     // Read back from DB so we get backfilled fields (e.g. pack from install_url)
     let extensions = store.list_extensions(None, None)?;
 
@@ -165,11 +175,10 @@ fn main() -> Result<()> {
             if sub.as_deref() == Some("agents") {
                 cmd_list_agents(&adapters, json)
             } else {
-                let kind_filter = kind.as_deref().and_then(|k| k.parse().ok());
                 cmd_list(
                     &store,
                     &adapters,
-                    kind_filter,
+                    kind,
                     agent.as_deref(),
                     pack.as_deref(),
                     &extensions,
@@ -184,15 +193,8 @@ fn main() -> Result<()> {
             name,
             kind,
             severity,
-            no_scan,
-        } => cmd_audit(
-            &store,
-            &adapters,
-            name.as_deref(),
-            kind.as_deref(),
-            severity.as_deref(),
-            no_scan,
-        ),
+            ..
+        } => cmd_audit(&store, &adapters, name.as_deref(), kind, severity),
         Commands::Enable { name, pack, scope } => cmd_toggle(
             &store,
             &extensions,
@@ -616,11 +618,43 @@ fn print_list_table(rows: &[ListRow<'_>]) {
     println!("{table}");
 }
 
+#[derive(Serialize)]
+struct ListAgentsJsonOutput<'a> {
+    schema_version: u8,
+    command: &'static str,
+    count: usize,
+    rows: Vec<ListAgentsJsonRow<'a>>,
+}
+
+#[derive(Serialize)]
+struct ListAgentsJsonRow<'a> {
+    name: &'a str,
+    detected: bool,
+}
+
+fn build_list_agents_json_output(
+    adapters: &[Box<dyn adapter::AgentAdapter>],
+) -> ListAgentsJsonOutput<'_> {
+    let rows: Vec<_> = adapters
+        .iter()
+        .map(|adapter| ListAgentsJsonRow {
+            name: adapter.name(),
+            detected: adapter.detect(),
+        })
+        .collect();
+    ListAgentsJsonOutput {
+        schema_version: 1,
+        command: "list agents",
+        count: rows.len(),
+        rows,
+    }
+}
+
 fn cmd_list_agents(adapters: &[Box<dyn adapter::AgentAdapter>], json: bool) -> Result<()> {
     if json {
-        return Err(anyhow::anyhow!(
-            "--json is only supported for extension list output, not list agents"
-        ));
+        let output = build_list_agents_json_output(adapters);
+        println!("{}", serde_json::to_string_pretty(&output)?);
+        return Ok(());
     }
 
     let mut table = Table::new();
@@ -788,16 +822,9 @@ fn cmd_audit(
     store: &Store,
     adapters: &[Box<dyn adapter::AgentAdapter>],
     name: Option<&str>,
-    _kind: Option<&str>,
-    _severity: Option<&str>,
-    no_scan: bool,
+    kind: Option<ExtensionKind>,
+    min_severity: Option<Severity>,
 ) -> Result<()> {
-    // When --no-scan is set, skip the scan_and_sync that main() already did
-    if !no_scan {
-        let projects = store.list_project_tuples();
-        store.sync_scan(&scanner::scan_all(adapters, &projects))?;
-    }
-
     let results = service::run_full_audit(store, adapters)?;
     let extensions = store.list_extensions(None, None)?;
 
@@ -827,7 +854,9 @@ fn cmd_audit(
             Some(i) => *i,
             None => continue,
         };
-        if !groups[idx].has_enabled_agent(&enabled_agents) {
+        if !groups[idx].has_enabled_agent(&enabled_agents)
+            || kind.is_some_and(|kind| groups[idx].first().kind != kind)
+        {
             continue;
         }
         let group = merged.entry(idx).or_insert_with(|| GroupedAudit {
@@ -862,6 +891,12 @@ fn cmd_audit(
     // Filter by name if specified
     if let Some(n) = name {
         sorted.retain(|g| g.name == n);
+    }
+    if let Some(min) = min_severity {
+        for group in &mut sorted {
+            group.findings.retain(|f| f.severity >= min);
+        }
+        sorted.retain(|g| !g.findings.is_empty());
     }
 
     // Summary
@@ -1148,13 +1183,29 @@ mod cli_json_tests {
     }
 
     #[test]
-    fn list_agents_json_returns_unsupported_error() {
-        let err = cmd_list_agents(&[], true).unwrap_err();
+    fn audit_rejects_a_kind_or_severity_it_does_not_know() {
+        let parsed = Cli::try_parse_from(["hk", "audit", "--kind", "mcp", "--severity", "HIGH"]);
+        assert!(matches!(
+            parsed.map(|cli| cli.command),
+            Ok(Commands::Audit {
+                kind: Some(ExtensionKind::Mcp),
+                severity: Some(Severity::High),
+                ..
+            })
+        ));
+        assert!(Cli::try_parse_from(["hk", "audit", "--kind", "bogus"]).is_err());
+        assert!(Cli::try_parse_from(["hk", "audit", "--severity", "bogus"]).is_err());
+    }
 
-        assert_eq!(
-            err.to_string(),
-            "--json is only supported for extension list output, not list agents"
-        );
+    #[test]
+    fn list_agents_json_names_each_agent_and_whether_it_is_detected() {
+        let adapters = adapter::all_adapters();
+        let output = serde_json::to_value(build_list_agents_json_output(&adapters)).unwrap();
+
+        assert_eq!(output["command"], "list agents");
+        assert_eq!(output["count"], adapters.len());
+        assert_eq!(output["rows"][0]["name"], adapters[0].name());
+        assert!(output["rows"][0]["detected"].is_boolean());
     }
 
     #[test]
