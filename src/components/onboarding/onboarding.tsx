@@ -1309,7 +1309,7 @@ const MOCK_MARKETPLACE_LIST = [
 ];
 
 const MOCK_AUDITORS = [
-  { name: "Anthropic Trust Hub", risk: "Safe" as const },
+  { name: "Gen Agent Trust Hub", risk: "Safe" as const },
   { name: "Socket", risk: "Safe" as const },
   { name: "Snyk", risk: "Low" as const },
 ];

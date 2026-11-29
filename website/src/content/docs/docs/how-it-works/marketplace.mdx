@@ -24,7 +24,7 @@ Each tab opens with a default list and has a search box. Search starts at 2 char
 - **Default list.** Smithery's `/skills` API, 10 skills per page. The page rotates through 1 to 5 by the day of the year, so the list changes daily. Skills under Smithery's own account name, `smithery-ai`, are left out. The count is Smithery's activation count.
 - **Search.** The skills.sh search API. The count is skills.sh's install count. skills.sh sends no descriptions, so search results show none.
 - **Preview.** HarnessKit downloads the skill's `SKILL.md` from raw.githubusercontent.com.
-- **Third-party audits.** HarnessKit asks the audit service at add-skill.vercel.sh. It shows up to three results, from the partners `ath`, Socket and Snyk. Previews and audit results are cached for 5 minutes.
+- **Third-party audits.** HarnessKit asks the audit service at add-skill.vercel.sh. It shows up to three results, from Gen Agent Trust Hub, Socket and Snyk. Previews and audit results are cached for 5 minutes.
 - **Install.** HarnessKit runs `git clone --depth 1` on the skill's GitHub repository, which copies only the latest commit. It finds the skill folder, as described under Finding one named skill below, copies it into the agent you pick, records the repository as the source, and audits the new copy.
 
 A default-list skill has no skills.sh id. Before installing one, HarnessKit searches skills.sh by name. If nothing matches, it asks you to search for the skill directly.

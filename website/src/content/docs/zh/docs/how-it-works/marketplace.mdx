@@ -24,7 +24,7 @@ skill、MCP server 和 Agent-first CLI 分别列在不同的地方。Smithery �
 - **默认列表**。来自 Smithery 的 `/skills` API，每页 10 个 skill。页码按当天是一年中的第几天，在 1 到 5 之间轮换，因此列表每天都不同。Smithery 官方账号 `smithery-ai` 名下的 skill 不会列出。显示的数字是 Smithery 的激活次数。
 - **搜索**。使用 skills.sh 的搜索 API。显示的数字是 skills.sh 的安装次数。skills.sh 不返回描述，因此搜索结果中没有描述。
 - **预览**。HarnessKit 从 raw.githubusercontent.com 下载这个 skill 的 `SKILL.md`。
-- **第三方审计**。HarnessKit 向 add-skill.vercel.sh 上的审计服务查询，最多显示 3 条结果，分别来自合作方 `ath`、Socket 和 Snyk。预览和审计结果缓存 5 分钟。
+- **第三方审计**。HarnessKit 向 add-skill.vercel.sh 上的审计服务查询，最多显示 3 条结果，分别来自 Gen Agent Trust Hub、Socket 和 Snyk。预览和审计结果缓存 5 分钟。
 - **安装**。HarnessKit 对 skill 的 GitHub 仓库运行 `git clone --depth 1`，只获取最新的 commit。然后按下文「找到指定名字的 skill」中的方法找到 skill 文件夹，复制到你选择的 agent 中，把该仓库记为来源，再审计新副本。
 
 默认列表中的 skill 没有 skills.sh id。安装这类 skill 前，HarnessKit 会先按名称在 skills.sh 上搜索。若没有匹配的结果，会提示你直接搜索该 skill。
