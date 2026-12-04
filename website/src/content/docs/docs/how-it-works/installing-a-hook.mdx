@@ -1,6 +1,6 @@
 ---
 title: "Installing a hook: event translation"
-description: "How HarnessKit translates hook events between agents, and where it can't."
+description: "How HarnessKit translates hook events and tool names between agents, and where it can't."
 sidebar:
   order: 4
   label: "Installing a hook"
@@ -8,7 +8,7 @@ sidebar:
 import { CardGrid, LinkCard } from "@astrojs/starlight/components";
 
 :::note[In short]
-When you install a hook to another agent, HarnessKit renames its event to the target agent's name for it. Then it adds the command to the target's hook file. Claude Code's event names serve as the common vocabulary. The matcher, which picks the tools a hook applies to, is copied unchanged. Cursor, Copilot and Devin Desktop get no matcher at all.
+When you install a hook to another agent, HarnessKit renames its event to the target agent's name for it. Then it adds the command to the target's hook file. Claude Code's event names serve as the common vocabulary. The matcher, which picks the tools a hook applies to, has its tool names rewritten for Cursor and Gemini CLI.
 :::
 
 ## How agents name hook events
@@ -18,8 +18,9 @@ Claude Code runs a hook before a tool call on the `PreToolUse` event. Gemini CLI
 ## What HarnessKit does
 
 1. **Read.** HarnessKit reads the hook's event, matcher and command from the source agent. Nothing else travels, such as a timeout.
-2. **Translate the event.** HarnessKit looks the event up in a table keyed by Claude Code's names. If the target has no equivalent, the install fails. The detail panel says only "Failed to install to Hermes". The reason, such as "Hook event 'Stop' is not supported by hermes", shows only in the summary of a bulk install.
-3. **Append.** HarnessKit adds the command under the translated event in the target's hook file. A command that is already there is not added twice.
+2. **Translate the event.** HarnessKit looks the event up in a table keyed by Claude Code's names. If the target has no equivalent, the install fails and says why, such as "Hook event 'Stop' is not supported by hermes".
+3. **Translate the matcher.** Codex, Copilot, Grok Build and Qoder CN match on Claude Code's tool names, so the matcher goes across unchanged. When the hook goes to or comes from Cursor or Gemini CLI, HarnessKit rewrites each tool name it knows: `Bash` becomes `Shell` on Cursor and `run_shell_command` on Gemini CLI.
+4. **Append.** HarnessKit adds the command under the translated event in the target's hook file. A command that is already there is not added twice.
 
 Some real pairs from that table:
 
@@ -64,14 +65,14 @@ After you install it to Gemini CLI, Gemini CLI's settings file gains this entry:
             "type": "command"
           }
         ],
-        "matcher": "Bash"
+        "matcher": "run_shell_command"
       }
     ]
   }
 }
 ```
 
-The event became `BeforeTool`. The matcher is still `Bash`, and Gemini CLI has no tool by that name. Change it to `run_shell_command` and the hook fires.
+The event became `BeforeTool`, and the matcher became Gemini CLI's name for its shell tool.
 
 ### Enable and disable
 
@@ -84,16 +85,15 @@ Grok Build keeps a `disabled-hooks` file, and Kiro has an `enabled` flag on each
 ## Limitations
 
 :::caution[Limitations]
-- **Matchers are copied as they are.** Tool names differ between agents. A Gemini CLI hook on `run_shell_command` lands unchanged in Claude Code or Qoder CN. No tool there has that name, so it never runs. Edit the matcher in the target's file after you install.
-- **Cursor, Copilot and Devin Desktop lose the matcher.** HarnessKit writes their hooks with no matcher at all. On Cursor and Copilot, a hook meant for one tool then runs on every tool call. Before you install a hook there, make sure it can run on every call.
-- **Prompt hooks become shell commands.** HarnessKit reads a Claude Code `prompt` hook's text as its command. The other agent gets a command hook, such as `{"type": "command", "command": "<prompt text>"}`, and tries to run the prompt as a shell command. Don't install a prompt hook to another agent.
+- **Some matchers are copied as written.** That covers a pattern such as `mcp__github__.*`, a tool the target has no name for, and any matcher going to Hermes or Kiro. HarnessKit tells you when it does this. Check the matcher in the target's file.
+- **Prompt hooks go only to agents that run them.** Those are Claude Code, Cursor and Qoder CN. On any other agent the install fails.
 :::
 
 ## Under the hood
 
-- `crates/hk-core/src/adapter/hook_events.rs` holds the event tables, keyed by Claude Code's names.
-- `crates/hk-core/src/service.rs` translates the event during an install, and nothing else.
-- `crates/hk-core/src/deployer.rs` has one writer per hook format and decides which formats keep the matcher.
+- `crates/hk-core/src/adapter/hook_events.rs` holds the event tables, keyed by Claude Code's names, and `crates/hk-core/src/adapter/hook_tools.rs` the tool names used in matchers.
+- `crates/hk-core/src/service.rs` translates the event and the matcher during an install.
+- `crates/hk-core/src/deployer.rs` has one writer per hook format.
 - `crates/hk-core/src/manager.rs` enables and disables hooks.
 - `src/lib/agent-capabilities.ts` greys out Install to Agent tiles by hook and scope support, not by event.
 

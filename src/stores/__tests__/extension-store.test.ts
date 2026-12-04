@@ -177,7 +177,10 @@ describe("extension-store installPairs", () => {
   beforeEach(() => {
     useExtensionStore.setState({ extensions: [dshPlugin] });
     vi.resetAllMocks();
-    vi.mocked(api.installToAgent).mockResolvedValue("timer");
+    vi.mocked(api.installToAgent).mockResolvedValue({
+      name: "timer",
+      matcher_copied_as_written: null,
+    });
     vi.mocked(api.listExtensions).mockResolvedValue([]);
     vi.mocked(api.getAllTags).mockResolvedValue([]);
     vi.mocked(api.getAllPacks).mockResolvedValue([]);
@@ -193,14 +196,18 @@ describe("extension-store installPairs", () => {
     const onResult = vi.fn();
     const gemini = { ...pair, targetAgent: "gemini" };
     vi.mocked(api.installToAgent)
-      .mockResolvedValueOnce("timer")
+      .mockResolvedValueOnce({ name: "t", matcher_copied_as_written: "Bash" })
       .mockRejectedValueOnce('{"kind":"Io","message":"Permission denied"}');
     const run = useExtensionStore
       .getState()
       .installPairs([pair, gemini], { type: "global" }, { onResult });
     await vi.waitFor(() => expect(onResult).toHaveBeenCalledTimes(2));
-    expect(onResult).toHaveBeenNthCalledWith(1, pair, undefined);
-    expect(onResult).toHaveBeenNthCalledWith(2, gemini, "Permission denied");
+    expect(onResult).toHaveBeenNthCalledWith(1, pair, {
+      matcherCopiedAsWritten: "Bash",
+    });
+    expect(onResult).toHaveBeenNthCalledWith(2, gemini, {
+      error: "Permission denied",
+    });
     // The Codex placeholder is in the list before the rescan completes;
     // the failed Gemini one never is.
     const rows = useExtensionStore.getState().extensions;

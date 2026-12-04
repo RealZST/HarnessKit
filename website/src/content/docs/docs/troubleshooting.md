@@ -97,17 +97,17 @@ When the port is taken on your own computer instead, `ssh -L` prints a warning s
 
 ### A hook installed on another agent never runs
 
-**Why.** HarnessKit translates a hook's event name, but copies its matcher as it is, and agents name their tools differently. A Gemini CLI hook on `run_shell_command` lands unchanged in Claude Code, where no tool has that name. A Claude Code prompt hook arrives as a shell command, so the agent tries to run the prompt's text. On Cursor and Copilot it goes the other way: HarnessKit drops the matcher, so the hook runs on every tool call.
+**Why.** Agents name their tools differently. HarnessKit rewrites the tool names in a hook's matcher for Cursor and Gemini CLI. A matcher it can't rewrite is copied as written, and the install tells you so. A Claude Code hook on `Bash` lands unchanged in Hermes, where no tool has that name.
 
 **What to do.** Open the hook in the target agent's hook file and change the matcher to that agent's name for the tool. [Supported agents and file locations](/docs/reference/agents/) lists each agent's hook file. [Installing a hook](/docs/how-it-works/installing-a-hook/#limitations) lists what else changes when a hook moves to another agent.
 
 ### Installing fails when the agent's config file has comments
 
-The detail panel says only "Failed to install to Copilot", or whichever agent it was. The MCP servers or hooks in that file are missing from HarnessKit too.
+The install fails with a parse error. The MCP servers or hooks in that file are missing from HarnessKit too.
 
 **Why.** HarnessKit reads and writes most agents' JSON config files as strict JSON. A file with comments or trailing commas, such as VS Code's `mcp.json` for Copilot, doesn't parse. HarnessKit then lists nothing from that file, and it refuses to write the file rather than lose your comments. OpenCode's and OpenClaw's config files are the exceptions: HarnessKit keeps their comments.
 
-**What to do.** Take the comments and trailing commas out of the file, then install again. To see why an install failed, tick the row's checkbox and use **Install to agents**: its summary lists each failure with its error. [Installing an MCP server](/docs/how-it-works/installing-an-mcp-server/#limitations) says which files keep their comments when HarnessKit writes them.
+**What to do.** Take the comments and trailing commas out of the file, then install again. [Installing an MCP server](/docs/how-it-works/installing-an-mcp-server/#limitations) says which files keep their comments when HarnessKit writes them.
 
 ## Overview
 

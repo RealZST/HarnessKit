@@ -140,6 +140,9 @@ impl AgentAdapter for WindsurfAdapter {
         RemoteMcpSchema::ServerUrl
     }
 
+    fn hook_tool_names(&self, _event: &str) -> super::hook_tools::ToolNames {
+        super::hook_tools::ToolNames::Windsurf
+    }
     fn translate_hook_event(&self, event: &str) -> Option<String> {
         super::hook_events::to_windsurf(event)
     }
@@ -171,6 +174,7 @@ impl AgentAdapter for WindsurfAdapter {
                         event: event.clone(),
                         matcher: None,
                         command: command.to_string(),
+                        kind: super::HookKind::Command,
                         enabled: true,
                     });
                 }

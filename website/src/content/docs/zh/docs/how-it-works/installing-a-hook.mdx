@@ -1,6 +1,6 @@
 ---
 title: "安装 hook：转换事件"
-description: "HarnessKit 如何在 agent 之间转换 hook 事件，以及哪些事件无法转换。"
+description: "HarnessKit 如何在 agent 之间转换 hook 事件和工具名称，以及哪些无法转换。"
 sidebar:
   order: 4
   label: "安装 hook"
@@ -8,7 +8,7 @@ sidebar:
 import { CardGrid, LinkCard } from "@astrojs/starlight/components";
 
 :::note[简单来说]
-把 hook 安装到另一个 agent 时，HarnessKit 先把它的事件改为目标 agent 中对应的名称，再把命令添加到目标的 hook 文件中。Claude Code 的事件名是各 agent 之间的通用名称。matcher（决定 hook 作用于哪些工具）原样复制；写给 Cursor、Copilot 和 Devin Desktop 的 hook 则完全没有 matcher。
+把 hook 安装到另一个 agent 时，HarnessKit 先把它的事件改为目标 agent 中对应的名称，再把命令添加到目标的 hook 文件中。Claude Code 的事件名是各 agent 之间的通用名称。matcher（决定 hook 作用于哪些工具）中的工具名称，在安装到 Cursor 和 Gemini CLI 时会改写为目标 agent 的名称。
 :::
 
 ## 各 agent 如何命名 hook 事件
@@ -18,8 +18,9 @@ Claude Code 在调用工具前运行 hook，使用的是 `PreToolUse` 事件。G
 ## HarnessKit 怎么做
 
 1. **读取**。HarnessKit 从来源 agent 读取 hook 的事件、matcher 和命令，其他内容（例如超时）都不会带过去。
-2. **转换事件**。在一张以 Claude Code 事件名为键的表中查找该事件。若目标没有对应的事件，安装失败。详情面板只提示「安装到 Hermes 失败」；具体原因（例如「Hook event 'Stop' is not supported by hermes」）只能在批量安装的汇总中看到。
-3. **追加**。在目标的 hook 文件中，把命令添加到转换后的事件下。已有的命令不会重复添加。
+2. **转换事件**。在一张以 Claude Code 事件名为键的表中查找该事件。若目标没有对应的事件，安装失败并给出原因，例如「Hook event 'Stop' is not supported by hermes」。
+3. **转换 matcher**。Codex、Copilot、Grok Build 和 Qoder CN 按 Claude Code 的工具名称匹配，matcher 原样写入。hook 安装到 Cursor 或 Gemini CLI，或者来自这两个 agent 时，HarnessKit 会改写其中已知的工具名称：`Bash` 在 Cursor 中改为 `Shell`，在 Gemini CLI 中改为 `run_shell_command`。
+4. **追加**。在目标的 hook 文件中，把命令添加到转换后的事件下。已有的命令不会重复添加。
 
 表中的几组实际对应关系：
 
@@ -71,7 +72,7 @@ Devin Desktop 有 12 个 hook 事件，HarnessKit 有意只映射了其中 2 个
 }
 ```
 
-事件变为 `BeforeTool`。matcher 仍是 `Bash`，但 Gemini CLI 没有这个名称的工具。将其改为 `run_shell_command` 后，hook 才会触发。
+事件变为 `BeforeTool`，matcher 变为 Gemini CLI 中 shell 工具的名称。
 
 ### 启用和禁用
 
@@ -84,16 +85,15 @@ Grok Build 有 `disabled-hooks` 文件，Kiro 的每个 hook 都有 `enabled` �
 ## 局限
 
 :::caution[局限]
-- **matcher 原样复制**。各 agent 的工具名称不同。Gemini CLI 中针对 `run_shell_command` 的 hook 安装到 Claude Code 或 Qoder CN 后，matcher 保持不变，而目标中没有这个名称的工具，hook 永远不会运行。安装后，请到目标的文件中修改 matcher。
-- **Cursor、Copilot 和 Devin Desktop 会丢失 matcher**。HarnessKit 为它们写入的 hook 完全没有 matcher。在 Cursor 和 Copilot 上，原本只针对一个工具的 hook，会在每次调用工具时运行。安装到这两个 agent 之前，请确认该 hook 可以在每次调用工具时运行。
-- **prompt hook 会变成 shell 命令**。HarnessKit 把 Claude Code `prompt` hook 的文本当作命令读取。另一个 agent 收到的是 command hook，例如 `{"type": "command", "command": "<prompt text>"}`，会尝试把这段 prompt 当作 shell 命令运行。不要把 prompt hook 安装到其他 agent。
+- **部分 matcher 按原样写入**。包括 `mcp__github__.*` 这类模式、目标 agent 中没有对应名称的工具，以及安装到 Hermes 或 Kiro 的所有 matcher。出现这种情况时 HarnessKit 会给出提示，请到目标的文件中检查 matcher。
+- **prompt hook 只能安装到支持它的 agent**，即 Claude Code、Cursor 和 Qoder CN。安装到其他 agent 会失败。
 :::
 
 ## 相关源码
 
-- `crates/hk-core/src/adapter/hook_events.rs` 存放事件对应表，以 Claude Code 的事件名为键。
-- `crates/hk-core/src/service.rs` 在安装时转换事件，此外不转换任何内容。
-- `crates/hk-core/src/deployer.rs` 每种 hook 格式一个写入器，并决定哪些格式保留 matcher。
+- `crates/hk-core/src/adapter/hook_events.rs` 存放事件对应表，以 Claude Code 的事件名为键；`crates/hk-core/src/adapter/hook_tools.rs` 存放 matcher 中使用的工具名称。
+- `crates/hk-core/src/service.rs` 在安装时转换事件和 matcher。
+- `crates/hk-core/src/deployer.rs` 每种 hook 格式一个写入器。
 - `crates/hk-core/src/manager.rs` 负责启用和禁用 hook。
 - `src/lib/agent-capabilities.ts` 按是否支持 hook、是否支持该范围，把**安装到智能体**下的 agent 按钮置灰，不看事件。
 

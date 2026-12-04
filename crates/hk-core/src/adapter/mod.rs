@@ -8,6 +8,7 @@ pub mod gemini;
 pub mod grok;
 pub mod hermes;
 pub mod hook_events;
+pub mod hook_tools;
 pub mod kiro;
 pub mod omp;
 pub mod openclaw;
@@ -304,21 +305,62 @@ pub(crate) fn read_ts_extensions(dir: &Path) -> Vec<PluginEntry> {
     entries
 }
 
+/// What a hook runs when it fires.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HookKind {
+    /// A shell command.
+    Command,
+    /// A prompt the agent has a model evaluate (`"type": "prompt"`).
+    Prompt,
+    /// A prompt handed to a subagent that can use tools (`"type": "agent"`).
+    Agent,
+}
+
+impl HookKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Command => "command",
+            Self::Prompt => "prompt",
+            Self::Agent => "agent",
+        }
+    }
+}
+
 /// Represents a hook entry parsed from an agent's config
 #[derive(Debug, Clone)]
 pub struct HookEntry {
     pub event: String,
     pub matcher: Option<String>,
+    /// The shell command, or the prompt text of a prompt or agent hook.
     pub command: String,
+    pub kind: HookKind,
     /// On-disk enable state. Only agents with a native per-hook flag (Kiro's
     /// `enabled`) ever report `false`; formats without one are always `true`.
     pub enabled: bool,
 }
 
+/// What one hook handler runs: a bare command string, `{"command": ...}`, or
+/// a prompt or agent hook `{"prompt": ...}`.
+pub(crate) fn hook_handler(handler: &serde_json::Value) -> Option<(&str, HookKind)> {
+    handler
+        .as_str()
+        .or_else(|| handler.get("command").and_then(|v| v.as_str()))
+        .map(|command| (command, HookKind::Command))
+        .or_else(|| {
+            handler
+                .get("prompt")
+                .and_then(|v| v.as_str())
+                .map(
+                    |prompt| match handler.get("type").and_then(|v| v.as_str()) {
+                        Some("agent") => (prompt, HookKind::Agent),
+                        _ => (prompt, HookKind::Prompt),
+                    },
+                )
+        })
+}
+
 /// Read the `hooks` object of a Claude-shaped settings file:
-/// `{"hooks": {"Event": [{"matcher": "...", "hooks": [<hook>]}]}}`, where a
-/// hook is a bare command string, `{"command": ...}`, or a prompt/agent hook
-/// `{"prompt": ...}`. Shared by Claude Code and Qoder CN.
+/// `{"hooks": {"Event": [{"matcher": "...", "hooks": [<handler>]}]}}`.
 pub(crate) fn read_claude_like_hooks(path: &Path) -> Vec<HookEntry> {
     let Some(settings) = std::fs::read_to_string(path)
         .ok()
@@ -344,15 +386,12 @@ pub(crate) fn read_claude_like_hooks(path: &Path) -> Vec<HookEntry> {
                 continue;
             };
             for cmd in cmds {
-                let command = cmd
-                    .as_str()
-                    .or_else(|| cmd.get("command").and_then(|v| v.as_str()))
-                    .or_else(|| cmd.get("prompt").and_then(|v| v.as_str()));
-                if let Some(command) = command {
+                if let Some((command, kind)) = hook_handler(cmd) {
                     entries.push(HookEntry {
                         event: event.clone(),
                         matcher: matcher.clone(),
                         command: command.to_string(),
+                        kind,
                         enabled: true,
                     });
                 }
@@ -722,6 +761,18 @@ pub trait AgentAdapter: Send + Sync {
     /// Default `true`; override only with verified evidence.
     fn supports_global_hook_install(&self) -> bool {
         true
+    }
+
+    /// Whether the agent runs hooks of this kind. `install_to_agent` refuses
+    /// a kind the agent does not run, since writing a prompt as a command
+    /// would have the agent execute the prompt text.
+    fn supports_hook_kind(&self, kind: HookKind) -> bool {
+        kind == HookKind::Command
+    }
+
+    /// The tool names this agent's matchers on `event` are written in.
+    fn hook_tool_names(&self, _event: &str) -> hook_tools::ToolNames {
+        hook_tools::ToolNames::Claude
     }
 
     /// Translate a hook event name from any agent's convention to this agent's convention.

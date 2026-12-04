@@ -102,9 +102,8 @@ What changes on disk depends on the kind:
 When it works, a toast says the install takes effect in new sessions.
 
 :::caution[Hooks]
-- A hook's matcher is copied as written. Tool names differ between agents, so a matcher such as `Bash` may never match on the new agent, and the hook never runs. After you install, change the matcher in that agent's hook file to its name for the tool.
-- Cursor, Copilot and Devin Desktop hooks have no matcher. Installing there drops it, so the hook runs for every tool.
-- When an agent has no event that matches, the install fails. The detail panel only says it failed. The reason shows in the **Install to agents** summary.
+- Tool names differ between agents. HarnessKit rewrites the ones in a hook's matcher for Cursor and Gemini CLI. When it copies a matcher as written, it tells you, and you check the matcher in that agent's hook file.
+- When an agent has no event that matches, the install fails and the message says why.
 :::
 
 ## Select several

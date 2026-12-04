@@ -97,17 +97,17 @@ description: HarnessKit 的常见问题：出现的原因，以及相应的解�
 
 ### 安装到其他 agent 的 hook 从不触发
 
-**原因**。HarnessKit 会转换 hook 的事件名，但 matcher 原样复制，而各个 agent 的工具名称并不相同。Gemini CLI 中匹配 `run_shell_command` 的 hook 原样写入 Claude Code 后，Claude Code 中并没有这个名称的工具。Claude Code 的 prompt hook 安装到其他 agent 后会变成 shell 命令，agent 会尝试把 prompt 文本当作命令运行。Cursor 和 Copilot 的情况相反：HarnessKit 去掉了 matcher，hook 会在每次调用工具时运行。
+**原因**。各个 agent 的工具名称并不相同。安装到 Cursor 和 Gemini CLI 时，HarnessKit 会改写 hook 的 matcher 中的工具名称。无法改写的 matcher 按原样写入，安装时会给出提示。例如 Claude Code 中匹配 `Bash` 的 hook 原样写入 Hermes 后，Hermes 中并没有这个名称的工具。
 
 **解决办法**。在目标 agent 的 hook 文件中找到该 hook，把 matcher 改为该 agent 中对应工具的名称。各 agent 的 hook 文件请参阅[支持的 agent 和文件位置](/zh/docs/reference/agents/)。hook 安装到其他 agent 后还有哪些变化，请参阅[安装 hook](/zh/docs/how-it-works/installing-a-hook/#局限)。
 
 ### agent 的配置文件中有注释时安装失败
 
-详情面板只提示「安装到 Copilot 失败」（Copilot 处显示的是出错的 agent）。HarnessKit 中也看不到该文件中的 MCP server 或 hook。
+安装失败并提示解析错误。HarnessKit 中也看不到该文件中的 MCP server 或 hook。
 
 **原因**。大多数 agent 的 JSON 配置文件，HarnessKit 都按严格的 JSON 读写。带注释或末尾有多余逗号的文件（例如 Copilot 使用的 VS Code `mcp.json`）无法解析。因此 HarnessKit 不会列出该文件中的任何内容，也会拒绝写入，以免丢失你的注释。OpenCode 和 OpenClaw 的配置文件例外，HarnessKit 会保留它们的注释。
 
-**解决办法**。删除文件中的注释和末尾多余的逗号，再重新安装。如需查看安装失败的原因，请勾选这一行并使用**安装到智能体**：结果摘要会列出每个失败项及其报错。哪些文件在 HarnessKit 写入后仍保留注释，请参阅[安装 MCP server](/zh/docs/how-it-works/installing-an-mcp-server/#局限)。
+**解决办法**。删除文件中的注释和末尾多余的逗号，再重新安装。哪些文件在 HarnessKit 写入后仍保留注释，请参阅[安装 MCP server](/zh/docs/how-it-works/installing-an-mcp-server/#局限)。
 
 ## 概览
 

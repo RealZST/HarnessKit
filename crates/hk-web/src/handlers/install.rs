@@ -77,7 +77,7 @@ pub struct InstallToAgentParams {
 pub async fn install_to_agent(
     State(state): State<WebState>,
     Json(params): Json<InstallToAgentParams>,
-) -> Result<String> {
+) -> Result<service::AgentInstall> {
     blocking(move || {
         service::install_to_agent(
             &state.store,

@@ -142,6 +142,9 @@ impl AgentAdapter for ClaudeAdapter {
         RemoteMcpSchema::TypeAndUrl
     }
 
+    fn supports_hook_kind(&self, _kind: super::HookKind) -> bool {
+        true
+    }
     fn translate_hook_event(&self, event: &str) -> Option<String> {
         super::hook_events::to_claude(event)
     }

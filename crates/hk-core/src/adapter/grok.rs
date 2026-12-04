@@ -711,6 +711,7 @@ impl GrokAdapter {
                             event: event.canonical.to_string(),
                             matcher: matcher.clone(),
                             command,
+                            kind: super::HookKind::Command,
                             enabled,
                         },
                     ));

@@ -380,6 +380,15 @@ impl AgentAdapter for CopilotAdapter {
         RemoteMcpSchema::TypeAndUrl
     }
 
+    /// PascalCase events match Claude's tool names, camelCase events
+    /// Copilot's runtime names.
+    fn hook_tool_names(&self, event: &str) -> super::hook_tools::ToolNames {
+        if event.starts_with(char::is_uppercase) {
+            super::hook_tools::ToolNames::Claude
+        } else {
+            super::hook_tools::ToolNames::CopilotRuntime
+        }
+    }
     fn translate_hook_event(&self, event: &str) -> Option<String> {
         super::hook_events::to_copilot(event)
     }
@@ -421,30 +430,16 @@ impl AgentAdapter for CopilotAdapter {
                     continue;
                 };
                 for hook in arr {
-                    // Copilot format: {"type": "command", "command": "..."} or platform-specific {"osx": "...", "linux": "...", "windows": "..."}
-                    let cmd = hook
-                        .get("command")
-                        .and_then(|v| v.as_str())
-                        .or_else(|| {
-                            #[cfg(target_os = "macos")]
-                            {
-                                hook.get("osx").and_then(|v| v.as_str())
-                            }
-                            #[cfg(target_os = "windows")]
-                            {
-                                hook.get("windows").and_then(|v| v.as_str())
-                            }
-                            #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-                            {
-                                hook.get("linux").and_then(|v| v.as_str())
-                            }
-                        })
-                        .or_else(|| hook.get("bash").and_then(|v| v.as_str()));
+                    let cmd = hook_command(hook);
                     if let Some(cmd_str) = cmd {
                         entries.push(HookEntry {
                             event: event.clone(),
-                            matcher: None,
+                            matcher: hook
+                                .get("matcher")
+                                .and_then(|v| v.as_str())
+                                .map(String::from),
                             command: cmd_str.to_string(),
+                            kind: super::HookKind::Command,
                             enabled: true,
                         });
                     }
@@ -453,6 +448,21 @@ impl AgentAdapter for CopilotAdapter {
         }
         entries
     }
+}
+
+/// The command a Copilot hook entry runs here: `command`, else the key for
+/// this platform, else `bash`.
+pub(crate) fn hook_command(hook: &serde_json::Value) -> Option<&str> {
+    let platform_key = if cfg!(target_os = "macos") {
+        "osx"
+    } else if cfg!(target_os = "windows") {
+        "windows"
+    } else {
+        "linux"
+    };
+    ["command", platform_key, "bash"]
+        .iter()
+        .find_map(|key| hook.get(key).and_then(|v| v.as_str()))
 }
 
 #[cfg(test)]

@@ -102,7 +102,7 @@ pub async fn install_to_agent(
     target_agent: String,
     hermes_category: Option<String>,
     target_scope: ConfigScope,
-) -> Result<String, HkError> {
+) -> Result<service::AgentInstall, HkError> {
     let store = state.store.clone();
     let adapters = state.adapters.clone();
     blocking(move || {

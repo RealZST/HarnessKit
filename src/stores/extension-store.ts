@@ -1,7 +1,11 @@
 import { create } from "zustand";
 import { parseError } from "@/lib/error-types";
 import i18n from "@/lib/i18n";
-import { type InstallPair, pendingCopyId } from "@/lib/install-plan";
+import {
+  type InstallOutcome,
+  type InstallPair,
+  pendingCopyId,
+} from "@/lib/install-plan";
 import { api } from "@/lib/invoke";
 import {
   type ConfigScope,
@@ -134,7 +138,7 @@ interface ExtensionState {
     targetScope: ConfigScope,
     opts?: {
       hermesCategory?: string;
-      onResult?: (pair: InstallPair, error?: string) => void;
+      onResult?: (pair: InstallPair, outcome: InstallOutcome) => void;
       /** Checked before each install; true stops the run there. */
       shouldStop?: () => boolean;
     },
@@ -339,8 +343,7 @@ export const useExtensionStore = create<ExtensionState>((set, get) => ({
   /** Run a plan's installs in order. Each copy that lands is shown in the
    *  table at once (a placeholder row the closing rescan replaces), so a
    *  long run lights up one agent at a time without a rescan per
-   *  install. `onResult` fires per pair, with the backend's message on
-   *  failure; the run itself never throws. */
+   *  install. `onResult` fires per pair; the run itself never throws. */
   async installPairs(
     pairs,
     targetScope,
@@ -349,19 +352,22 @@ export const useExtensionStore = create<ExtensionState>((set, get) => ({
     for (const pair of pairs) {
       // A stop lets the install in flight finish, then attempts no more.
       if (shouldStop?.()) break;
-      let error: string | undefined;
+      const outcome: InstallOutcome = {};
       try {
-        await api.installToAgent(
+        const installed = await api.installToAgent(
           pair.sourceId,
           pair.targetAgent,
           targetScope,
           pair.isHermesSkill ? hermesCategory : undefined,
         );
+        outcome.matcherCopiedAsWritten =
+          installed.matcher_copied_as_written ?? undefined;
       } catch (e) {
-        error = parseError(e).message;
+        outcome.error = parseError(e).message;
       }
-      if (!error) set((s) => showPendingCopy(s.extensions, pair, targetScope));
-      onResult?.(pair, error);
+      if (!outcome.error)
+        set((s) => showPendingCopy(s.extensions, pair, targetScope));
+      onResult?.(pair, outcome);
     }
     // One rescan for the whole run; if the scan itself fails, at least
     // refetch so no placeholder row survives.

@@ -57,6 +57,7 @@ impl KiroAdapter {
                 .and_then(|v| v.as_str())
                 .map(String::from),
             command: command.to_string(),
+            kind: super::HookKind::Command,
             // Kiro's native per-hook flag: default true, false = skipped
             // without deleting (https://kiro.dev/docs/hooks/).
             enabled: value
@@ -171,6 +172,9 @@ impl AgentAdapter for KiroAdapter {
         hooks.iter().filter_map(Self::parse_hook).collect()
     }
 
+    fn hook_tool_names(&self, _event: &str) -> super::hook_tools::ToolNames {
+        super::hook_tools::ToolNames::Kiro
+    }
     fn translate_hook_event(&self, event: &str) -> Option<String> {
         super::hook_events::to_kiro(event)
     }

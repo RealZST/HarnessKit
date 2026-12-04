@@ -32,7 +32,7 @@ import {
 } from "@/lib/agent-capabilities";
 import { copyPathToClipboard } from "@/lib/copy-path";
 import i18n from "@/lib/i18n";
-import { buildInstallPlan } from "@/lib/install-plan";
+import { buildInstallPlan, type InstallOutcome } from "@/lib/install-plan";
 import { api } from "@/lib/invoke";
 import { isDesktop, isMac } from "@/lib/transport";
 import type {
@@ -179,25 +179,32 @@ export function ExtensionDetail() {
       return;
     }
     setDeploying(agent.name);
-    let failed = false;
+    const outcomes: InstallOutcome[] = [];
     await installPairs(pairs, effectiveTarget, {
       hermesCategory,
-      onResult: (_pair, error) => {
-        if (error) failed = true;
-      },
+      onResult: (_pair, outcome) => outcomes.push(outcome),
     });
     setDeploying(null);
     setHermesCategoryPicker(false);
-    if (failed) {
+    const agentName = agentDisplayName(agent.name);
+    const error = outcomes.find((o) => o.error)?.error;
+    if (error) {
       toast.error(
-        t("detail.installToFailed", { agent: agentDisplayName(agent.name) }),
+        t("detail.installToFailed", { agent: agentName, reason: error }),
       );
       return;
     }
     flashInstalled(agent.name);
-    toast.success(
-      t("detail.installToSuccess", { agent: agentDisplayName(agent.name) }),
-    );
+    const matcher = outcomes.find(
+      (o) => o.matcherCopiedAsWritten,
+    )?.matcherCopiedAsWritten;
+    if (matcher) {
+      toast.warning(
+        t("detail.installToMatcherCopied", { agent: agentName, matcher }),
+      );
+      return;
+    }
+    toast.success(t("detail.installToSuccess", { agent: agentName }));
   };
   const [activeInstanceId, setActiveInstanceId] = useState<string | null>(null);
   const [showDelete, setShowDelete] = useState(false);

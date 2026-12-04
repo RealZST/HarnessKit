@@ -26,6 +26,12 @@ export interface InstallPair extends InstallItemRef {
   isHermesSkill: boolean;
 }
 
+/** How one pair of a run ended. Neither field set means a clean install. */
+export interface InstallOutcome {
+  error?: string;
+  matcherCopiedAsWritten?: string;
+}
+
 export type InstallSkipReason =
   | "already-installed"
   | InstallBlockReason

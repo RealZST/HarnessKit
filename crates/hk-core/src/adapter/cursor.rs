@@ -119,6 +119,12 @@ impl AgentAdapter for CursorAdapter {
         RemoteMcpSchema::PlainUrl
     }
 
+    fn supports_hook_kind(&self, kind: super::HookKind) -> bool {
+        kind != super::HookKind::Agent
+    }
+    fn hook_tool_names(&self, _event: &str) -> super::hook_tools::ToolNames {
+        super::hook_tools::ToolNames::Cursor
+    }
     fn translate_hook_event(&self, event: &str) -> Option<String> {
         super::hook_events::to_cursor(event)
     }
@@ -140,12 +146,15 @@ impl AgentAdapter for CursorAdapter {
                 continue;
             };
             for hook in arr {
-                // Cursor format: {"command": "..."} — no matcher, no nested hooks array
-                if let Some(cmd) = hook.get("command").and_then(|v| v.as_str()) {
+                if let Some((command, kind)) = hook.as_object().and(super::hook_handler(hook)) {
                     entries.push(HookEntry {
                         event: event.clone(),
-                        matcher: None,
-                        command: cmd.to_string(),
+                        matcher: hook
+                            .get("matcher")
+                            .and_then(|v| v.as_str())
+                            .map(String::from),
+                        command: command.to_string(),
+                        kind,
                         enabled: true,
                     });
                 }

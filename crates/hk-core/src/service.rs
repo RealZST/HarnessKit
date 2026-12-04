@@ -927,30 +927,16 @@ pub fn delete_extension(
                     .as_ref()
                     .map(|p| vec![std::path::PathBuf::from(p)])
                     .unwrap_or_else(|| adapter.hook_config_paths_for(&ext.scope));
-                for config_path in config_paths {
-                    for hook in adapter.read_hooks_from(&config_path) {
-                        let hook_name = format!(
-                            "{}:{}:{}",
-                            hook.event,
-                            hook.matcher.as_deref().unwrap_or("*"),
-                            hook.command
-                        );
-                        let candidate = scanner::stable_id_with_scope_for(
-                            &hook_name,
-                            "hook",
-                            adapter.name(),
-                            &ext.scope,
-                        );
-                        if candidate == id {
-                            deployer::remove_hook(
-                                &config_path,
-                                &hook.event,
-                                hook.matcher.as_deref(),
-                                &hook.command,
-                                adapter.hook_format(),
-                            )?;
-                        }
-                    }
+                let on_disk: Vec<_> =
+                    manager::hooks_on_disk(&ext, adapter.as_ref(), &config_paths).collect();
+                for (config_path, hook) in on_disk {
+                    deployer::remove_hook(
+                        &config_path,
+                        &hook.event,
+                        hook.matcher.as_deref(),
+                        &hook.command,
+                        adapter.hook_format(),
+                    )?;
                 }
             }
         }
@@ -1387,10 +1373,27 @@ pub(crate) fn skill_target_dir(
         })
 }
 
+/// What `install_to_agent` deployed.
+#[derive(Debug, serde::Serialize)]
+pub struct AgentInstall {
+    /// Skill name, MCP server name, or `event:command` for a hook.
+    pub name: String,
+    /// The matcher written for a hook when part of it could not be rewritten
+    /// in the target agent's tool names, so the user knows to check it.
+    pub matcher_copied_as_written: Option<String>,
+}
+
+impl From<String> for AgentInstall {
+    fn from(name: String) -> Self {
+        Self {
+            name,
+            matcher_copied_as_written: None,
+        }
+    }
+}
+
 /// Cross-agent deploy: copy a Skill / MCP / Hook / CLI from its source agent
-/// into `target_agent` at `target_scope`. Returns a human-readable identifier
-/// of what was deployed (skill name, MCP server name, or `event:command` for
-/// hooks). The caller rescans afterwards.
+/// into `target_agent` at `target_scope`. The caller rescans afterwards.
 pub fn install_to_agent(
     store: &Mutex<Store>,
     adapters: &[Box<dyn AgentAdapter>],
@@ -1398,7 +1401,7 @@ pub fn install_to_agent(
     target_agent: &str,
     hermes_category: Option<&str>,
     target_scope: &ConfigScope,
-) -> Result<String, HkError> {
+) -> Result<AgentInstall, HkError> {
     let (ext, projects) = {
         let store = store.lock();
         let ext = store
@@ -1455,7 +1458,7 @@ pub fn install_to_agent(
                     target_scope,
                 )?;
             }
-            Ok(deployed_name)
+            Ok(deployed_name.into())
         }
         ExtensionKind::Mcp => {
             let mut source_entry = None;
@@ -1501,7 +1504,7 @@ pub fn install_to_agent(
                     })
                 })?;
             deployer::deploy_mcp_server(&config_path, &entry, target_adapter.as_ref())?;
-            Ok(entry.name)
+            Ok(entry.name.into())
         }
         ExtensionKind::Hook => {
             let mut source_entry = None;
@@ -1529,7 +1532,7 @@ pub fn install_to_agent(
                             &ext.scope,
                         );
                         if candidate == extension_id {
-                            source_entry = Some(hook);
+                            source_entry = Some((adapter, hook));
                             break;
                         }
                     }
@@ -1538,8 +1541,15 @@ pub fn install_to_agent(
                     }
                 }
             }
-            let mut entry = source_entry
+            let (source_adapter, mut entry) = source_entry
                 .ok_or_else(|| HkError::Internal("Could not find source hook config".into()))?;
+
+            if !target_adapter.supports_hook_kind(entry.kind) {
+                return Err(HkError::Validation(format!(
+                    "{target_agent} does not support {} hooks",
+                    entry.kind.as_str()
+                )));
+            }
 
             // Translate event name to the target agent's convention. Agents
             // disagree on hook event names (Claude `PreToolUse` vs Codex
@@ -1552,6 +1562,19 @@ pub fn install_to_agent(
                         entry.event, target_agent
                     ))
                 })?;
+            let matcher = entry.matcher.as_deref().map(|matcher| {
+                crate::adapter::hook_tools::translate_matcher(
+                    matcher,
+                    &entry.event,
+                    source_adapter.hook_tool_names(&entry.event),
+                    target_adapter.hook_tool_names(&translated_event),
+                )
+            });
+            let matcher_copied_as_written = matcher
+                .as_ref()
+                .filter(|translated| !translated.exact)
+                .map(|translated| translated.matcher.clone());
+            entry.matcher = matcher.map(|translated| translated.matcher);
             entry.event = translated_event;
 
             // Global installs bail out for agents that don't load user-level
@@ -1583,7 +1606,10 @@ pub fn install_to_agent(
                 })?;
             deployer::deploy_hook(&config_path, &entry, target_adapter.hook_format())?;
 
-            Ok(format!("{}:{}", entry.event, entry.command))
+            Ok(AgentInstall {
+                name: format!("{}:{}", entry.event, entry.command),
+                matcher_copied_as_written,
+            })
         }
         ExtensionKind::Cli => {
             // Deploy the CLI's associated skill to the target agent.
@@ -1608,7 +1634,7 @@ pub fn install_to_agent(
                 ))
             })?;
             let deployed_name = deployer::deploy_skill(&source_path, &target_dir)?;
-            Ok(deployed_name)
+            Ok(deployed_name.into())
         }
         other => Err(HkError::Internal(format!(
             "Cross-agent deploy not supported for '{}' extensions",
@@ -3387,6 +3413,94 @@ mod tests {
             "got: {err:?}"
         );
         assert!(!home.join(".openclaw").join("openclaw.json").exists());
+    }
+
+    #[test]
+    fn a_hook_keeps_its_tool_scope_and_its_kind_when_installed_to_another_agent() {
+        use crate::adapter;
+
+        let dir = TempDir::new().unwrap();
+        let home = dir.path();
+        let store = Mutex::new(Store::open(&home.join("test.db")).unwrap());
+        std::fs::create_dir_all(home.join(".claude")).unwrap();
+        std::fs::write(
+            home.join(".claude").join("settings.json"),
+            r#"{"hooks":{
+                "PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"echo hi"}]}],
+                "PostToolUse":[{"matcher":"*","hooks":[{"type":"command","command":"echo all"}]}],
+                "Stop":[{"hooks":[{"type":"prompt","prompt":"Is the work done?"}]}],
+                "SubagentStop":[{"hooks":[{"type":"agent","prompt":"Verify the tests"}]}]
+            }}"#,
+        )
+        .unwrap();
+        let home_dir = home.to_path_buf();
+        let adapters: Vec<Box<dyn adapter::AgentAdapter>> = vec![
+            Box::new(adapter::claude::ClaudeAdapter::with_home(home_dir.clone())),
+            Box::new(adapter::codex::CodexAdapter::with_home(home_dir.clone())),
+            Box::new(adapter::gemini::GeminiAdapter::with_home(home_dir.clone())),
+            Box::new(adapter::cursor::CursorAdapter::with_home(home_dir.clone())),
+            Box::new(adapter::copilot::CopilotAdapter::with_home(
+                home_dir.clone(),
+            )),
+            Box::new(adapter::hermes::HermesAdapter::with_home(home_dir)),
+        ];
+        let hooks = scanner::scan_hooks(adapters[0].as_ref());
+        for hook in &hooks {
+            store.lock().insert_extension(hook).unwrap();
+        }
+        let id_of = |event: &str| {
+            let hook = hooks.iter().find(|h| h.name.starts_with(event)).unwrap();
+            hook.id.clone()
+        };
+        let (shell_hook, prompt_hook) = (id_of("PreToolUse"), id_of("Stop"));
+        let install = |id: &str, agent: &str| {
+            install_to_agent(&store, &adapters, id, agent, None, &ConfigScope::Global)
+        };
+        let written = |agent: &str| {
+            let target = adapters.iter().find(|a| a.name() == agent).unwrap();
+            target.read_hooks()
+        };
+
+        // Each agent gets the shell tool under the name it matches on.
+        for (agent, matcher) in [
+            ("gemini", "run_shell_command"),
+            ("cursor", "Shell"),
+            ("copilot", "Bash"),
+        ] {
+            let installed = install(&shell_hook, agent).unwrap();
+            assert_eq!(installed.matcher_copied_as_written, None, "{agent}");
+            assert_eq!(written(agent)[0].matcher.as_deref(), Some(matcher));
+        }
+        // Cursor spells "all tools" as no matcher at all.
+        install(&id_of("PostToolUse"), "cursor").unwrap();
+        assert!(
+            written("cursor")
+                .iter()
+                .any(|h| h.command == "echo all" && h.matcher.is_none())
+        );
+        // No table for Hermes yet: the matcher is copied and the caller told.
+        let installed = install(&shell_hook, "hermes").unwrap();
+        assert_eq!(installed.matcher_copied_as_written.as_deref(), Some("Bash"));
+
+        // Codex skips prompt hooks, so it must not receive one as a command.
+        let err = install(&prompt_hook, "codex").unwrap_err();
+        assert!(
+            matches!(&err, HkError::Validation(msg) if msg.contains("prompt hooks")),
+            "got: {err:?}"
+        );
+        assert!(written("codex").is_empty());
+        // Cursor runs prompt hooks but has no agent hooks.
+        let err = install(&id_of("SubagentStop"), "cursor").unwrap_err();
+        assert!(
+            matches!(&err, HkError::Validation(msg) if msg.contains("agent hooks")),
+            "got: {err:?}"
+        );
+        install(&prompt_hook, "cursor").unwrap();
+        assert!(
+            written("cursor")
+                .iter()
+                .any(|h| h.kind == adapter::HookKind::Prompt && h.command == "Is the work done?")
+        );
     }
 
     #[test]

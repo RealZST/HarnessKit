@@ -266,6 +266,9 @@ impl AgentAdapter for GeminiAdapter {
         entries
     }
 
+    fn hook_tool_names(&self, _event: &str) -> super::hook_tools::ToolNames {
+        super::hook_tools::ToolNames::Gemini
+    }
     fn translate_hook_event(&self, event: &str) -> Option<String> {
         super::hook_events::to_gemini(event)
     }
@@ -275,51 +278,7 @@ impl AgentAdapter for GeminiAdapter {
     }
 
     fn read_hooks_from(&self, path: &Path) -> Vec<HookEntry> {
-        let Some(settings) = Self::parse_json(path) else {
-            return vec![];
-        };
-        let Some(hooks) = settings.get("hooks").and_then(|v| v.as_object()) else {
-            return vec![];
-        };
-        let mut entries = Vec::new();
-        for (event, hook_list) in hooks {
-            let Some(arr) = hook_list.as_array() else {
-                continue;
-            };
-            for hook in arr {
-                let matcher = hook
-                    .get("matcher")
-                    .and_then(|v| v.as_str())
-                    .map(String::from);
-                if let Some(cmds) = hook.get("hooks").and_then(|v| v.as_array()) {
-                    for cmd in cmds {
-                        // String format: "echo test"
-                        let cmd_str = if let Some(s) = cmd.as_str() {
-                            Some(s.to_string())
-                        }
-                        // Object format: {"type": "command", "command": "echo test"}
-                        else if let Some(s) = cmd.get("command").and_then(|v| v.as_str()) {
-                            Some(s.to_string())
-                        }
-                        // Prompt/agent hook: {"type": "prompt", "prompt": "..."}
-                        else {
-                            cmd.get("prompt")
-                                .and_then(|v| v.as_str())
-                                .map(|s| s.to_string())
-                        };
-                        if let Some(command) = cmd_str {
-                            entries.push(HookEntry {
-                                event: event.clone(),
-                                matcher: matcher.clone(),
-                                command,
-                                enabled: true,
-                            });
-                        }
-                    }
-                }
-            }
-        }
-        entries
+        super::read_claude_like_hooks(path)
     }
 }
 

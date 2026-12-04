@@ -1,6 +1,7 @@
 use crate::HkError;
 use crate::adapter::{
-    HookEntry, HookFormat, McpFormat, McpServerEntry, McpTransport, RemoteMcpSchema,
+    HookEntry, HookFormat, HookKind, McpFormat, McpServerEntry, McpTransport, RemoteMcpSchema,
+    hook_handler,
 };
 use fs2::FileExt;
 use std::io::{Read as _, Seek as _, SeekFrom, Write as _};
@@ -1793,6 +1794,36 @@ fn kiro_hook_matches(
             == Some(command)
 }
 
+/// A hook handler in the typed form Claude-shaped files and Copilot share.
+fn hook_handler_value(entry: &HookEntry) -> serde_json::Value {
+    match entry.kind {
+        HookKind::Command => serde_json::json!({ "type": "command", "command": entry.command }),
+        HookKind::Prompt | HookKind::Agent => {
+            serde_json::json!({ "type": entry.kind.as_str(), "prompt": entry.command })
+        }
+    }
+}
+
+/// True if a handler runs `command`, as a command or as a prompt.
+fn handler_runs(handler: &serde_json::Value, command: &str) -> bool {
+    hook_handler(handler).is_some_and(|(text, _)| text == command)
+}
+
+/// True if an entry of a flat event array (Cursor, Copilot) is the
+/// (matcher, command) hook, read the way that agent's reader lists it.
+fn flat_hook_matches(
+    format: HookFormat,
+    hook: &serde_json::Value,
+    matcher: Option<&str>,
+    command: &str,
+) -> bool {
+    let runs = match format {
+        HookFormat::Copilot => crate::adapter::copilot::hook_command(hook) == Some(command),
+        _ => hook.is_object() && handler_runs(hook, command),
+    };
+    runs && hook.get("matcher").and_then(|v| v.as_str()) == matcher
+}
+
 fn kiro_hook_value(entry: &HookEntry) -> serde_json::Value {
     let mut hook = serde_json::json!({
         "name": format!("{} {}", entry.event, entry.command),
@@ -2007,8 +2038,7 @@ pub fn deploy_hook(
                 let group = arr.iter_mut().find(|h| {
                     h.get("matcher").and_then(|v| v.as_str()).map(String::from) == entry.matcher
                 });
-                // Use object format {"type":"command","command":"..."} — accepted by Claude, required by Codex/Gemini
-                let cmd_obj = serde_json::json!({ "type": "command", "command": entry.command });
+                let cmd_obj = hook_handler_value(entry);
                 if let Some(group) = group {
                     let cmds = group.as_object_mut().and_then(|o| {
                         o.entry("hooks")
@@ -2016,9 +2046,7 @@ pub fn deploy_hook(
                             .as_array_mut()
                     });
                     if let Some(cmds) = cmds
-                        && !cmds.iter().any(|c| {
-                            c.get("command").and_then(|v| v.as_str()) == Some(&entry.command)
-                        })
+                        && !cmds.iter().any(|c| handler_runs(c, &entry.command))
                     {
                         cmds.push(cmd_obj);
                     }
@@ -2033,7 +2061,7 @@ pub fn deploy_hook(
                     arr.push(group);
                 }
             }
-            HookFormat::Cursor => {
+            HookFormat::Cursor | HookFormat::Copilot => {
                 config
                     .as_object_mut()
                     .ok_or_else(|| HkError::ConfigCorrupted("Config is not an object".into()))?
@@ -2052,9 +2080,23 @@ pub fn deploy_hook(
                 let arr = event_arr
                     .as_array_mut()
                     .ok_or_else(|| HkError::ConfigCorrupted("event is not an array".into()))?;
-                let hook_val = serde_json::json!({ "command": entry.command });
-                if !arr.contains(&hook_val) {
-                    arr.push(hook_val);
+                // Cursor's own files leave `type` off a command hook.
+                let mut hook = match (format, entry.kind) {
+                    (HookFormat::Cursor, HookKind::Command) => {
+                        serde_json::json!({ "command": entry.command })
+                    }
+                    _ => hook_handler_value(entry),
+                };
+                // "All tools" is the absence of a matcher in these files.
+                let matcher = entry.matcher.as_deref().filter(|m| !matches!(*m, "" | "*"));
+                if let Some(matcher) = matcher {
+                    hook["matcher"] = serde_json::Value::from(matcher);
+                }
+                if !arr
+                    .iter()
+                    .any(|h| flat_hook_matches(format, h, matcher, &entry.command))
+                {
+                    arr.push(hook);
                 }
             }
             HookFormat::Windsurf => {
@@ -2072,30 +2114,6 @@ pub fn deploy_hook(
                     .as_array_mut()
                     .ok_or_else(|| HkError::ConfigCorrupted("event is not an array".into()))?;
                 let hook_val = serde_json::json!({ "command": entry.command });
-                if !arr.contains(&hook_val) {
-                    arr.push(hook_val);
-                }
-            }
-            HookFormat::Copilot => {
-                config
-                    .as_object_mut()
-                    .ok_or_else(|| HkError::ConfigCorrupted("Config is not an object".into()))?
-                    .entry("version")
-                    .or_insert(serde_json::json!(1));
-                let hooks = config
-                    .as_object_mut()
-                    .unwrap()
-                    .entry("hooks")
-                    .or_insert_with(|| serde_json::json!({}));
-                let event_arr = hooks
-                    .as_object_mut()
-                    .ok_or_else(|| HkError::ConfigCorrupted("hooks is not an object".into()))?
-                    .entry(&entry.event)
-                    .or_insert_with(|| serde_json::json!([]));
-                let arr = event_arr
-                    .as_array_mut()
-                    .ok_or_else(|| HkError::ConfigCorrupted("event is not an array".into()))?;
-                let hook_val = serde_json::json!({ "type": "command", "command": entry.command });
                 if !arr.contains(&hook_val) {
                     arr.push(hook_val);
                 }
@@ -2308,16 +2326,7 @@ pub fn remove_hook(
                             continue;
                         }
                         if let Some(cmds) = group.get_mut("hooks").and_then(|v| v.as_array_mut()) {
-                            // Match both string format "cmd" and object format {"type":"command","command":"cmd"}
-                            cmds.retain(|c| {
-                                if c.as_str() == Some(command) {
-                                    return false;
-                                }
-                                if c.get("command").and_then(|v| v.as_str()) == Some(command) {
-                                    return false;
-                                }
-                                true
-                            });
+                            cmds.retain(|c| !handler_runs(c, command));
                         }
                     }
                     event_arr.retain(|h| {
@@ -2331,12 +2340,11 @@ pub fn remove_hook(
                     }
                 }
             }
-            HookFormat::Cursor => {
+            HookFormat::Cursor | HookFormat::Copilot => {
                 if let Some(hooks) = config.get_mut("hooks").and_then(|v| v.as_object_mut())
                     && let Some(event_arr) = hooks.get_mut(event).and_then(|v| v.as_array_mut())
                 {
-                    let cmd_val = serde_json::json!({ "command": command });
-                    event_arr.retain(|h| h != &cmd_val);
+                    event_arr.retain(|h| !flat_hook_matches(format, h, matcher, command));
                     if event_arr.is_empty() {
                         hooks.remove(event);
                     }
@@ -2350,17 +2358,6 @@ pub fn remove_hook(
                         h.get("command").and_then(|v| v.as_str()) != Some(command)
                             && h.get("powershell").and_then(|v| v.as_str()) != Some(command)
                     });
-                    if event_arr.is_empty() {
-                        hooks.remove(event);
-                    }
-                }
-            }
-            HookFormat::Copilot => {
-                if let Some(hooks) = config.get_mut("hooks").and_then(|v| v.as_object_mut())
-                    && let Some(event_arr) = hooks.get_mut(event).and_then(|v| v.as_array_mut())
-                {
-                    event_arr
-                        .retain(|h| h.get("command").and_then(|v| v.as_str()) != Some(command));
                     if event_arr.is_empty() {
                         hooks.remove(event);
                     }
@@ -2588,7 +2585,10 @@ pub fn restore_hook(
                 let arr = event_arr
                     .as_array_mut()
                     .ok_or_else(|| HkError::ConfigCorrupted("hook event is not an array".into()))?;
-                arr.push(entry.clone());
+                match entry {
+                    serde_json::Value::Array(entries) => arr.extend(entries.iter().cloned()),
+                    _ => arr.push(entry.clone()),
+                }
             }
             HookFormat::Windsurf => {
                 let hooks = config
@@ -3069,40 +3069,36 @@ pub fn read_hook_config(
                 if group_matcher != matcher {
                     continue;
                 }
-                if let Some(cmds) = group.get("hooks").and_then(|v| v.as_array())
-                    && cmds.iter().any(|c| {
-                        // Match both string format "cmd" and object format {"command":"cmd"}
-                        c.as_str() == Some(command)
-                            || c.get("command").and_then(|v| v.as_str()) == Some(command)
-                    })
-                {
-                    return Ok(Some(group.clone()));
+                // Keep only this hook's handler: the group's other handlers
+                // stay in the file, and restoring them too would run them twice.
+                let mut snapshot = group.clone();
+                if let Some(handlers) = snapshot.get_mut("hooks").and_then(|v| v.as_array_mut()) {
+                    handlers.retain(|handler| handler_runs(handler, command));
+                    if !handlers.is_empty() {
+                        return Ok(Some(snapshot));
+                    }
                 }
             }
             Ok(None)
         }
-        HookFormat::Cursor => {
-            let cmd_val = serde_json::json!({ "command": command });
-            for entry in event_arr {
-                if entry == &cmd_val {
-                    return Ok(Some(entry.clone()));
-                }
-            }
-            Ok(None)
+        HookFormat::Cursor | HookFormat::Copilot => {
+            // Entries that differ only in other keys are one row, and
+            // `remove_hook` takes them all out, so all of them are saved.
+            let mut entries: Vec<serde_json::Value> = event_arr
+                .iter()
+                .filter(|hook| flat_hook_matches(format, hook, matcher, command))
+                .cloned()
+                .collect();
+            Ok(match entries.len() {
+                0 | 1 => entries.pop(),
+                _ => Some(serde_json::Value::Array(entries)),
+            })
         }
         HookFormat::Windsurf => {
             for entry in event_arr {
                 if entry.get("command").and_then(|v| v.as_str()) == Some(command)
                     || entry.get("powershell").and_then(|v| v.as_str()) == Some(command)
                 {
-                    return Ok(Some(entry.clone()));
-                }
-            }
-            Ok(None)
-        }
-        HookFormat::Copilot => {
-            for entry in event_arr {
-                if entry.get("command").and_then(|v| v.as_str()) == Some(command) {
                     return Ok(Some(entry.clone()));
                 }
             }
@@ -4436,6 +4432,7 @@ mod tests {
             event: "PreToolUse".into(),
             matcher: Some("Bash".into()),
             command: "echo test".into(),
+            kind: HookKind::Command,
             enabled: true,
         };
         deploy_hook(&config, &entry, HookFormat::ClaudeLike).unwrap();
@@ -4464,6 +4461,7 @@ mod tests {
             event: "PreToolUse".into(),
             matcher: Some("Bash".into()),
             command: "echo second".into(),
+            kind: HookKind::Command,
             enabled: true,
         };
         deploy_hook(&config, &entry, HookFormat::ClaudeLike).unwrap();
@@ -4489,6 +4487,7 @@ mod tests {
             event: "PreToolUse".into(),
             matcher: Some("Bash".into()),
             command: "echo test".into(),
+            kind: HookKind::Command,
             enabled: true,
         };
         deploy_hook(&config, &entry, HookFormat::ClaudeLike).unwrap();
@@ -4736,6 +4735,7 @@ mod tests {
             event: "stop".into(),
             matcher: None,
             command: "echo done".into(),
+            kind: HookKind::Command,
             enabled: true,
         };
         deploy_hook(&config, &entry, HookFormat::Cursor).unwrap();
@@ -4757,6 +4757,7 @@ mod tests {
             event: "PreToolUse".into(),
             matcher: None,
             command: "./check.sh".into(),
+            kind: HookKind::Command,
             enabled: true,
         };
         deploy_hook(&config, &entry, HookFormat::Copilot).unwrap();
@@ -4776,6 +4777,7 @@ mod tests {
             event: "pre_user_prompt".into(),
             matcher: None,
             command: "echo hi".into(),
+            kind: HookKind::Command,
             enabled: true,
         };
         deploy_hook(&config, &entry, HookFormat::Windsurf).unwrap();
@@ -4794,6 +4796,7 @@ mod tests {
             event: "PostFileSave".into(),
             matcher: Some("\\.ts$".into()),
             command: "npm run lint".into(),
+            kind: HookKind::Command,
             enabled: true,
         };
         deploy_hook(&config, &entry, HookFormat::KiroIde).unwrap();
@@ -4966,6 +4969,7 @@ mod tests {
             event: "PostFileSave".into(),
             matcher: Some("\\.ts$".into()),
             command: "npm run lint".into(),
+            kind: HookKind::Command,
             enabled: true,
         };
         deploy_hook(&config, &entry, HookFormat::KiroIde).unwrap();
@@ -5078,6 +5082,7 @@ mod tests {
             event: "pre_tool_call".into(),
             matcher: Some("terminal".into()),
             command: "~/.hermes/agent-hooks/block.sh".into(),
+            kind: HookKind::Command,
             enabled: true,
         };
         deploy_hook(&cfg, &entry, HookFormat::HermesYaml).unwrap();
@@ -5141,6 +5146,7 @@ mod tests {
             event: "pre_tool_call".into(),
             matcher: Some("terminal".into()),
             command: "~/.hermes/agent-hooks/block.sh".into(),
+            kind: HookKind::Command,
             enabled: true,
         };
         // Deploying the identical hook twice must not duplicate the list item.
@@ -5165,6 +5171,7 @@ mod tests {
             event: "on_session_start".into(),
             matcher: None,
             command: "~/.hermes/agent-hooks/log.sh".into(),
+            kind: HookKind::Command,
             enabled: true,
         };
         deploy_hook(&cfg, &entry, HookFormat::HermesYaml).unwrap();
