@@ -3057,10 +3057,14 @@ pub fn read_hook_config(
                 if group_matcher != matcher {
                     continue;
                 }
-                if let Some(cmds) = group.get("hooks").and_then(|v| v.as_array())
-                    && cmds.iter().any(|c| handler_runs(c, command))
-                {
-                    return Ok(Some(group.clone()));
+                // Keep only this hook's handler: the group's other handlers
+                // stay in the file, and restoring them too would run them twice.
+                let mut snapshot = group.clone();
+                if let Some(handlers) = snapshot.get_mut("hooks").and_then(|v| v.as_array_mut()) {
+                    handlers.retain(|handler| handler_runs(handler, command));
+                    if !handlers.is_empty() {
+                        return Ok(Some(snapshot));
+                    }
                 }
             }
             Ok(None)

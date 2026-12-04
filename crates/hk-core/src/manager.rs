@@ -2944,6 +2944,40 @@ mod tests {
         }
     }
 
+    #[test]
+    fn restoring_a_hook_leaves_the_other_handlers_of_its_group_alone() {
+        let dir = TempDir::new().unwrap();
+        let home = dir.path();
+        std::fs::create_dir_all(home.join(".claude")).unwrap();
+        let settings = home.join(".claude/settings.json");
+        std::fs::write(
+            &settings,
+            r#"{"hooks":{"PostToolUse":[{"matcher":"Write","hooks":[
+                {"type":"command","command":"fmt.sh"},
+                {"type":"command","command":"lint.sh"}
+            ]}]}}"#,
+        )
+        .unwrap();
+        let store = crate::store::Store::open(&home.join("test.db")).unwrap();
+        let adapters: Vec<Box<dyn adapter::AgentAdapter>> = vec![Box::new(
+            adapter::claude::ClaudeAdapter::with_home(home.to_path_buf()),
+        )];
+        let scanned = scanner::scan_hooks(&*adapters[0]);
+        store.sync_extensions(&scanned).unwrap();
+        let fmt = scanned.iter().find(|h| h.name.ends_with("fmt.sh")).unwrap();
+
+        toggle_extension_with_adapters(&store, &adapters, &fmt.id, false).unwrap();
+        toggle_extension_with_adapters(&store, &adapters, &fmt.id, true).unwrap();
+
+        let mut commands: Vec<String> = adapters[0]
+            .read_hooks()
+            .into_iter()
+            .map(|hook| hook.command)
+            .collect();
+        commands.sort();
+        assert_eq!(commands, ["fmt.sh", "lint.sh"]);
+    }
+
     // -----------------------------------------------------------------------
     // Task 3: manifest candidate list + silent failure
     // -----------------------------------------------------------------------
