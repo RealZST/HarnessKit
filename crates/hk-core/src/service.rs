@@ -1491,9 +1491,14 @@ pub fn install_to_agent(
             let config_path = target_adapter
                 .mcp_config_path_for(target_scope)
                 .ok_or_else(|| {
-                    HkError::Validation(format!(
-                        "{target_agent} does not support project-level MCP servers"
-                    ))
+                    HkError::Validation(match target_scope {
+                        ConfigScope::Global => {
+                            format!("Installing MCP servers to {target_agent} is not supported")
+                        }
+                        ConfigScope::Project { .. } => {
+                            format!("{target_agent} does not support project-level MCP servers")
+                        }
+                    })
                 })?;
             deployer::deploy_mcp_server(&config_path, &entry, target_adapter.as_ref())?;
             Ok(entry.name)
