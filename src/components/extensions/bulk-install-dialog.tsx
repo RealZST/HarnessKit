@@ -1,5 +1,5 @@
 import { clsx } from "clsx";
-import { Check, Loader2, X } from "lucide-react";
+import { Check, Loader2, TriangleAlert, X } from "lucide-react";
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { extensionDisplayName } from "@/components/extensions/extension-name";
@@ -12,6 +12,7 @@ import {
   buildInstallPlan,
   groupBy,
   type InstallItemRef,
+  type InstallOutcome,
   type InstallPair,
   type InstallPlan,
   type InstallSkip,
@@ -69,9 +70,8 @@ function coveredBy(plan: InstallPlan, groupKey: string): string[] | null {
   return [...new Set(skips.flatMap((s) => s.via ?? []))];
 }
 
-interface AttemptResult {
+interface AttemptResult extends InstallOutcome {
   pair: InstallPair;
-  error?: string;
 }
 
 /** A run in progress or finished. The plan is snapshotted when the run
@@ -176,8 +176,10 @@ export function BulkInstallDialog({
     }
     await installPairs(plan.pairs, target, {
       hermesCategory,
-      onResult: (pair, error) =>
-        setRun((r) => r && { ...r, results: [...r.results, { pair, error }] }),
+      onResult: (pair, outcome) =>
+        setRun(
+          (r) => r && { ...r, results: [...r.results, { pair, ...outcome }] },
+        ),
       shouldStop: () => stopRef.current,
     });
     setRun((r) => r && { ...r, done: true });
@@ -205,6 +207,8 @@ export function BulkInstallDialog({
   const close = done ? onDone : onClose;
   const installedCount = run?.results.filter((r) => !r.error).length ?? 0;
   const failedCount = (run?.results.length ?? 0) - installedCount;
+  const notable =
+    run?.results.filter((r) => r.error || r.matcherCopiedAsWritten) ?? [];
   const runSkipped = run ? countSkipped(run) : 0;
   const notRun = done && run ? run.pairs.length - run.results.length : 0;
 
@@ -385,29 +389,44 @@ export function BulkInstallDialog({
                     </span>
                   )}
                 </p>
-                {failedCount > 0 && (
+                {notable.length > 0 && (
                   <ul className="space-y-1 pt-1 text-xs">
-                    {run.results
-                      .filter((r) => r.error)
-                      .map((r) => (
+                    {notable.map((r) => {
+                      const detail =
+                        r.error ??
+                        t("bulkInstall.matcherCopied", {
+                          matcher: r.matcherCopiedAsWritten,
+                        });
+                      return (
                         <li
                           key={`${r.pair.sourceId}:${r.pair.targetAgent}`}
                           className="flex items-center gap-2"
                         >
-                          <X size={12} className="shrink-0 text-destructive" />
+                          {r.error ? (
+                            <X
+                              size={12}
+                              className="shrink-0 text-destructive"
+                            />
+                          ) : (
+                            <TriangleAlert
+                              size={12}
+                              className="shrink-0 text-muted-foreground"
+                            />
+                          )}
                           <span className="flex shrink-0 items-center gap-1 font-medium">
                             <AgentMascot name={r.pair.targetAgent} size={12} />
                             {itemLabel(run.groups, r.pair)} →{" "}
                             {agentDisplayName(r.pair.targetAgent)}
                           </span>
                           <span
-                            className="min-w-0 truncate text-destructive"
-                            title={r.error}
+                            className={`min-w-0 truncate ${r.error ? "text-destructive" : "text-muted-foreground"}`}
+                            title={detail}
                           >
-                            {r.error}
+                            {detail}
                           </span>
                         </li>
-                      ))}
+                      );
+                    })}
                   </ul>
                 )}
                 {/* A bundle whose parts were selected on their own has no

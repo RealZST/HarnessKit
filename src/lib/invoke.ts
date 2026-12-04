@@ -15,6 +15,7 @@ import { transport } from "./transport";
 import type {
   AgentDetail,
   AgentInfo,
+  AgentInstall,
   AuditResult,
   ConfigScope,
   DashboardStats,
@@ -231,7 +232,7 @@ export const api = {
     targetAgent: string,
     targetScope: ConfigScope,
     hermesCategory?: string,
-  ): Promise<string> {
+  ): Promise<AgentInstall> {
     return transport("install_to_agent", {
       extensionId,
       targetAgent,

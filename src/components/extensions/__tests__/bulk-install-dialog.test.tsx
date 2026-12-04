@@ -76,7 +76,9 @@ function groupOf(instances: Extension[]): GroupedExtension {
 const onClaude = ext({ id: "pdf-claude" });
 
 beforeEach(() => {
-  installToAgent.mockReset().mockResolvedValue("new-id");
+  installToAgent
+    .mockReset()
+    .mockResolvedValue({ name: "new-id", matcher_copied_as_written: null });
   useAgentStore.setState({
     agents: [agent("claude"), agent("codex")],
     agentOrder: ["claude", "codex"],

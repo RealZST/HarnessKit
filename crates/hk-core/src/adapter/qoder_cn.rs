@@ -124,6 +124,9 @@ impl AgentAdapter for QoderCnAdapter {
     fn project_hook_config_relpath(&self) -> Option<String> {
         Some(".qoder/settings.json".into())
     }
+    fn supports_hook_kind(&self, kind: super::HookKind) -> bool {
+        kind != super::HookKind::Agent
+    }
     fn translate_hook_event(&self, event: &str) -> Option<String> {
         super::hook_events::to_claude(event)
     }

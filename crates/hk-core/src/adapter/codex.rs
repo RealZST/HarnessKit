@@ -61,11 +61,6 @@ impl CodexAdapter {
         Self { home }
     }
 
-    fn parse_json(path: &Path) -> Option<serde_json::Value> {
-        let content = std::fs::read_to_string(path).ok()?;
-        serde_json::from_str(&content).ok()
-    }
-
     /// Resolved doc filename fallback list, in the order Codex itself searches.
     /// Reads `project_doc_fallback_filenames` from `~/.codex/config.toml` if
     /// the user has overridden the default; falls back to the built-in list
@@ -300,51 +295,7 @@ impl AgentAdapter for CodexAdapter {
     }
 
     fn read_hooks_from(&self, path: &Path) -> Vec<HookEntry> {
-        let Some(config) = Self::parse_json(path) else {
-            return vec![];
-        };
-        let Some(hooks) = config.get("hooks").and_then(|v| v.as_object()) else {
-            return vec![];
-        };
-        let mut entries = Vec::new();
-        for (event, hook_list) in hooks {
-            let Some(arr) = hook_list.as_array() else {
-                continue;
-            };
-            for hook in arr {
-                let matcher = hook
-                    .get("matcher")
-                    .and_then(|v| v.as_str())
-                    .map(String::from);
-                if let Some(cmds) = hook.get("hooks").and_then(|v| v.as_array()) {
-                    for cmd in cmds {
-                        // String format: "echo test"
-                        let cmd_str = if let Some(s) = cmd.as_str() {
-                            Some(s.to_string())
-                        }
-                        // Object format: {"type": "command", "command": "echo test"}
-                        else if let Some(s) = cmd.get("command").and_then(|v| v.as_str()) {
-                            Some(s.to_string())
-                        }
-                        // Prompt/agent hook: {"type": "prompt", "prompt": "..."}
-                        else {
-                            cmd.get("prompt")
-                                .and_then(|v| v.as_str())
-                                .map(|s| s.to_string())
-                        };
-                        if let Some(command) = cmd_str {
-                            entries.push(HookEntry {
-                                event: event.clone(),
-                                matcher: matcher.clone(),
-                                command,
-                                enabled: true,
-                            });
-                        }
-                    }
-                }
-            }
-        }
-        entries
+        super::read_claude_like_hooks(path)
     }
 
     fn read_plugins(&self) -> Vec<PluginEntry> {

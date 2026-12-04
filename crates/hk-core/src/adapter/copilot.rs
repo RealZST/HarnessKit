@@ -380,6 +380,15 @@ impl AgentAdapter for CopilotAdapter {
         RemoteMcpSchema::TypeAndUrl
     }
 
+    /// PascalCase events match Claude's tool names, camelCase events
+    /// Copilot's runtime names.
+    fn hook_tool_names(&self, event: &str) -> super::hook_tools::ToolNames {
+        if event.starts_with(char::is_uppercase) {
+            super::hook_tools::ToolNames::Claude
+        } else {
+            super::hook_tools::ToolNames::CopilotRuntime
+        }
+    }
     fn translate_hook_event(&self, event: &str) -> Option<String> {
         super::hook_events::to_copilot(event)
     }
@@ -443,8 +452,12 @@ impl AgentAdapter for CopilotAdapter {
                     if let Some(cmd_str) = cmd {
                         entries.push(HookEntry {
                             event: event.clone(),
-                            matcher: None,
+                            matcher: hook
+                                .get("matcher")
+                                .and_then(|v| v.as_str())
+                                .map(String::from),
                             command: cmd_str.to_string(),
+                            kind: super::HookKind::Command,
                             enabled: true,
                         });
                     }

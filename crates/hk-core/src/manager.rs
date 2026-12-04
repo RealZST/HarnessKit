@@ -384,19 +384,7 @@ fn toggle_hook(
     store: &Store,
     adapters: &[Box<dyn adapter::AgentAdapter>],
 ) -> Result<(), HkError> {
-    let parts: Vec<&str> = ext.name.splitn(3, ':').collect();
-    if parts.len() < 3 {
-        return Err(HkError::Validation(format!(
-            "Invalid hook name: {}",
-            ext.name
-        )));
-    }
-    let (event, matcher_str, command) = (parts[0], parts[1], parts[2]);
-    let matcher = if matcher_str == "*" {
-        None
-    } else {
-        Some(matcher_str)
-    };
+    let not_found = || HkError::NotFound(format!("Hook '{}' not found in config", ext.name));
     for a in adapters {
         if !ext.agents.contains(&a.name().to_string()) {
             continue;
@@ -410,23 +398,18 @@ fn toggle_hook(
         // $GROK_HOME/disabled-hooks; the hook file itself stays untouched
         // and no DB snapshot is taken (read_hooks reads the state back).
         if a.name() == "grok" {
-            let source_path = ext
-                .source_path
-                .as_ref()
-                .map(PathBuf::from)
-                .or_else(|| config_paths.into_iter().next());
-            let Some(source_path) = source_path else {
-                return Err(HkError::NotFound(format!(
-                    "No hook config path for '{}'",
-                    ext.name
-                )));
-            };
+            let (source_path, hook) = hooks_on_disk(ext, a.as_ref(), &config_paths)
+                .next()
+                .ok_or_else(not_found)?;
             let grok = adapter::grok::GrokAdapter::with_grok_home(a.base_dir());
             let spec = grok
-                .hook_spec_name_for(&source_path, event, matcher, command)
-                .ok_or_else(|| {
-                    HkError::NotFound(format!("Hook '{}' not found in config", ext.name))
-                })?;
+                .hook_spec_name_for(
+                    &source_path,
+                    &hook.event,
+                    hook.matcher.as_deref(),
+                    &hook.command,
+                )
+                .ok_or_else(not_found)?;
             deployer::set_grok_hook_enabled(&a.base_dir().join("disabled-hooks"), &spec, enabled)?;
             store.set_disabled_config(&ext.id, None)?;
             continue;
@@ -436,27 +419,16 @@ fn toggle_hook(
         // the entry, and take NO DB snapshot: the on-disk state is read back by
         // read_hooks on rescan (same pattern as the native MCP toggle above).
         if a.hook_format() == adapter::HookFormat::KiroIde {
-            let mut flipped = false;
-            for config_path in &config_paths {
-                if !config_path.is_file() {
-                    continue;
-                }
-                match deployer::set_kiro_hook_enabled(config_path, event, matcher, command, enabled)
-                {
-                    Ok(()) => {
-                        flipped = true;
-                        break;
-                    }
-                    Err(HkError::NotFound(_)) => continue,
-                    Err(e) => return Err(e),
-                }
-            }
-            if !flipped {
-                return Err(HkError::NotFound(format!(
-                    "Hook '{}' not found in config",
-                    ext.name
-                )));
-            }
+            let (config_path, hook) = hooks_on_disk(ext, a.as_ref(), &config_paths)
+                .next()
+                .ok_or_else(not_found)?;
+            deployer::set_kiro_hook_enabled(
+                &config_path,
+                &hook.event,
+                hook.matcher.as_deref(),
+                &hook.command,
+                enabled,
+            )?;
             // Clear any stale snapshot so the store upsert CASE trusts the
             // scanner's on-disk enabled state (disabled_config IS NULL).
             store.set_disabled_config(&ext.id, None)?;
@@ -470,35 +442,60 @@ fn toggle_hook(
             let config_path = config_paths.first().ok_or_else(|| {
                 HkError::NotFound(format!("No hook config path for '{}'", ext.name))
             })?;
+            // An event name never contains `:`, unlike a matcher.
+            let event = ext.name.split(':').next().unwrap_or_default();
             deployer::restore_hook(config_path, event, &entry, a.hook_format())?;
             store.set_disabled_config(&ext.id, None)?;
         } else {
-            let mut found = None;
-            let mut found_path = None;
-            for config_path in &config_paths {
-                if let Some(entry) = deployer::read_hook_config(
-                    config_path,
-                    event,
-                    matcher,
-                    command,
-                    a.hook_format(),
-                )? {
-                    found = Some(entry);
-                    found_path = Some(config_path.clone());
-                    break;
-                }
-            }
-            let entry = found.ok_or_else(|| {
-                HkError::NotFound(format!("Hook '{}' not found in config", ext.name))
-            })?;
-            let config_path = found_path.ok_or_else(|| {
-                HkError::NotFound(format!("Hook '{}' not found in config", ext.name))
-            })?;
+            let (config_path, hook) = hooks_on_disk(ext, a.as_ref(), &config_paths)
+                .next()
+                .ok_or_else(not_found)?;
+            let matcher = hook.matcher.as_deref();
+            let entry = deployer::read_hook_config(
+                &config_path,
+                &hook.event,
+                matcher,
+                &hook.command,
+                a.hook_format(),
+            )?
+            .ok_or_else(not_found)?;
             store.set_disabled_config(&ext.id, Some(&entry.to_string()))?;
-            deployer::remove_hook(&config_path, event, matcher, command, a.hook_format())?;
+            deployer::remove_hook(
+                &config_path,
+                &hook.event,
+                matcher,
+                &hook.command,
+                a.hook_format(),
+            )?;
         }
     }
     Ok(())
+}
+
+/// The entries in `config_paths` that `ext` is the row for. A row's name
+/// cannot be split back into event, matcher and command (a matcher may hold
+/// a `:`), so each entry is matched by recomputing its id.
+pub(crate) fn hooks_on_disk<'a>(
+    ext: &'a Extension,
+    adapter: &'a dyn adapter::AgentAdapter,
+    config_paths: &'a [PathBuf],
+) -> impl Iterator<Item = (PathBuf, adapter::HookEntry)> + 'a {
+    config_paths.iter().flat_map(move |config_path| {
+        adapter
+            .read_hooks_from(config_path)
+            .into_iter()
+            .filter(|hook| {
+                let name = format!(
+                    "{}:{}:{}",
+                    hook.event,
+                    hook.matcher.as_deref().unwrap_or("*"),
+                    hook.command
+                );
+                crate::scanner::stable_id_with_scope_for(&name, "hook", adapter.name(), &ext.scope)
+                    == ext.id
+            })
+            .map(move |hook| (config_path.clone(), hook))
+    })
 }
 
 /// Reconstruct the config-file plugin key (e.g. "name@marketplace") from extension metadata.
@@ -2898,6 +2895,53 @@ mod tests {
                 .unwrap();
         assert_eq!(doc2["hooks"][0]["enabled"], true);
         assert!(store.get_extension(&ext.id).unwrap().unwrap().enabled);
+    }
+
+    #[test]
+    fn a_hook_is_disabled_and_restored_whatever_its_matcher_holds() {
+        let dir = TempDir::new().unwrap();
+        let home = dir.path();
+        std::fs::create_dir_all(home.join(".cursor")).unwrap();
+        let hooks_file = home.join(".cursor/hooks.json");
+        let original = serde_json::json!({
+            "version": 1,
+            "hooks": { "preToolUse": [
+                { "command": "./guard.sh", "matcher": "MCP:create_issue", "timeout": 30 },
+                { "command": "./all.sh", "matcher": "*" }
+            ] }
+        });
+        std::fs::write(&hooks_file, original.to_string()).unwrap();
+
+        let store = crate::store::Store::open(&home.join("test.db")).unwrap();
+        let adapters: Vec<Box<dyn adapter::AgentAdapter>> = vec![Box::new(
+            adapter::cursor::CursorAdapter::with_home(home.to_path_buf()),
+        )];
+        store
+            .sync_extensions(&scanner::scan_hooks(&*adapters[0]))
+            .unwrap();
+        let hooks = store
+            .list_extensions(Some(ExtensionKind::Hook), None)
+            .unwrap();
+        assert_eq!(hooks.len(), 2);
+        let on_disk = || -> serde_json::Value {
+            serde_json::from_str(&std::fs::read_to_string(&hooks_file).unwrap()).unwrap()
+        };
+
+        for hook in &hooks {
+            toggle_extension_with_adapters(&store, &adapters, &hook.id, false).unwrap();
+        }
+        assert!(
+            !on_disk().to_string().contains(".sh"),
+            "both hooks are out of the file"
+        );
+
+        for hook in &hooks {
+            toggle_extension_with_adapters(&store, &adapters, &hook.id, true).unwrap();
+        }
+        let restored = on_disk()["hooks"]["preToolUse"].clone();
+        for entry in original["hooks"]["preToolUse"].as_array().unwrap() {
+            assert!(restored.as_array().unwrap().contains(entry), "{restored}");
+        }
     }
 
     // -----------------------------------------------------------------------

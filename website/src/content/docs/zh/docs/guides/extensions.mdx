@@ -102,9 +102,8 @@ skill、MCP server、hook 和 CLI 都可以安装到另一个 agent。安装 CLI
 安装成功后，提示会说明改动在新会话中生效。
 
 :::caution[hook]
-- hook 的 matcher 按原样复制。各 agent 的工具名称不同，`Bash` 这类 matcher 在新 agent 上可能永远无法匹配，hook 也就永远不会运行。安装后，请在该 agent 的 hook 文件中把 matcher 改为它对应的工具名称。
-- Cursor、Copilot 和 Devin Desktop 的 hook 没有 matcher。安装到这几个 agent 时 matcher 会被丢弃，hook 对所有工具都会运行。
-- agent 没有对应的事件时，安装会失败。详情面板只提示安装失败，具体原因只在批量**安装到智能体**的结果中显示。
+- 各 agent 的工具名称不同。安装到 Cursor 和 Gemini CLI 时，HarnessKit 会改写 hook 的 matcher 中的工具名称。matcher 按原样写入时会给出提示，请在该 agent 的 hook 文件中检查。
+- agent 没有对应的事件时，安装会失败，并提示原因。
 :::
 
 ## 批量操作
