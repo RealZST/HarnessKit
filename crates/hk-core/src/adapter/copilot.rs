@@ -430,25 +430,7 @@ impl AgentAdapter for CopilotAdapter {
                     continue;
                 };
                 for hook in arr {
-                    // Copilot format: {"type": "command", "command": "..."} or platform-specific {"osx": "...", "linux": "...", "windows": "..."}
-                    let cmd = hook
-                        .get("command")
-                        .and_then(|v| v.as_str())
-                        .or_else(|| {
-                            #[cfg(target_os = "macos")]
-                            {
-                                hook.get("osx").and_then(|v| v.as_str())
-                            }
-                            #[cfg(target_os = "windows")]
-                            {
-                                hook.get("windows").and_then(|v| v.as_str())
-                            }
-                            #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-                            {
-                                hook.get("linux").and_then(|v| v.as_str())
-                            }
-                        })
-                        .or_else(|| hook.get("bash").and_then(|v| v.as_str()));
+                    let cmd = hook_command(hook);
                     if let Some(cmd_str) = cmd {
                         entries.push(HookEntry {
                             event: event.clone(),
@@ -466,6 +448,21 @@ impl AgentAdapter for CopilotAdapter {
         }
         entries
     }
+}
+
+/// The command a Copilot hook entry runs here: `command`, else the key for
+/// this platform, else `bash`.
+pub(crate) fn hook_command(hook: &serde_json::Value) -> Option<&str> {
+    let platform_key = if cfg!(target_os = "macos") {
+        "osx"
+    } else if cfg!(target_os = "windows") {
+        "windows"
+    } else {
+        "linux"
+    };
+    ["command", platform_key, "bash"]
+        .iter()
+        .find_map(|key| hook.get(key).and_then(|v| v.as_str()))
 }
 
 #[cfg(test)]

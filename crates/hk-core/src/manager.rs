@@ -2945,6 +2945,28 @@ mod tests {
     }
 
     #[test]
+    fn a_copilot_hook_under_a_shell_key_is_disabled_and_restored() {
+        let dir = TempDir::new().unwrap();
+        let home = dir.path();
+        std::fs::create_dir_all(home.join(".copilot/hooks")).unwrap();
+        let hooks_file = home.join(".copilot/hooks/hooks.json");
+        let original =
+            r#"{"version":1,"hooks":{"sessionStart":[{"type":"command","bash":"./start.sh"}]}}"#;
+        std::fs::write(&hooks_file, original).unwrap();
+        let store = crate::store::Store::open(&home.join("test.db")).unwrap();
+        let adapters: Vec<Box<dyn adapter::AgentAdapter>> = vec![Box::new(
+            adapter::copilot::CopilotAdapter::with_home(home.to_path_buf()),
+        )];
+        let scanned = scanner::scan_hooks(&*adapters[0]);
+        store.sync_extensions(&scanned).unwrap();
+
+        toggle_extension_with_adapters(&store, &adapters, &scanned[0].id, false).unwrap();
+        assert!(adapters[0].read_hooks().is_empty());
+        toggle_extension_with_adapters(&store, &adapters, &scanned[0].id, true).unwrap();
+        assert_eq!(adapters[0].read_hooks()[0].command, "./start.sh");
+    }
+
+    #[test]
     fn restoring_a_hook_leaves_the_other_handlers_of_its_group_alone() {
         let dir = TempDir::new().unwrap();
         let home = dir.path();

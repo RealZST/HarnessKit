@@ -1810,9 +1810,12 @@ fn handler_runs(handler: &serde_json::Value, command: &str) -> bool {
 }
 
 /// True if an entry of a flat event array (Cursor, Copilot) is the
-/// (matcher, command) hook.
+/// (matcher, command) hook. Copilot may keep the command under a shell or
+/// platform key instead of `command`.
 fn flat_hook_matches(hook: &serde_json::Value, matcher: Option<&str>, command: &str) -> bool {
-    hook.get("matcher").and_then(|v| v.as_str()) == matcher && handler_runs(hook, command)
+    hook.get("matcher").and_then(|v| v.as_str()) == matcher
+        && (handler_runs(hook, command)
+            || crate::adapter::copilot::hook_command(hook) == Some(command))
 }
 
 fn kiro_hook_value(entry: &HookEntry) -> serde_json::Value {
