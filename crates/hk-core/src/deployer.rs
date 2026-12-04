@@ -1810,12 +1810,18 @@ fn handler_runs(handler: &serde_json::Value, command: &str) -> bool {
 }
 
 /// True if an entry of a flat event array (Cursor, Copilot) is the
-/// (matcher, command) hook. Copilot may keep the command under a shell or
-/// platform key instead of `command`.
-fn flat_hook_matches(hook: &serde_json::Value, matcher: Option<&str>, command: &str) -> bool {
-    hook.get("matcher").and_then(|v| v.as_str()) == matcher
-        && (handler_runs(hook, command)
-            || crate::adapter::copilot::hook_command(hook) == Some(command))
+/// (matcher, command) hook, read the way that agent's reader lists it.
+fn flat_hook_matches(
+    format: HookFormat,
+    hook: &serde_json::Value,
+    matcher: Option<&str>,
+    command: &str,
+) -> bool {
+    let runs = match format {
+        HookFormat::Copilot => crate::adapter::copilot::hook_command(hook) == Some(command),
+        _ => hook.is_object() && handler_runs(hook, command),
+    };
+    runs && hook.get("matcher").and_then(|v| v.as_str()) == matcher
 }
 
 fn kiro_hook_value(entry: &HookEntry) -> serde_json::Value {
@@ -2088,7 +2094,7 @@ pub fn deploy_hook(
                 }
                 if !arr
                     .iter()
-                    .any(|h| flat_hook_matches(h, matcher, &entry.command))
+                    .any(|h| flat_hook_matches(format, h, matcher, &entry.command))
                 {
                     arr.push(hook);
                 }
@@ -2338,7 +2344,7 @@ pub fn remove_hook(
                 if let Some(hooks) = config.get_mut("hooks").and_then(|v| v.as_object_mut())
                     && let Some(event_arr) = hooks.get_mut(event).and_then(|v| v.as_array_mut())
                 {
-                    event_arr.retain(|h| !flat_hook_matches(h, matcher, command));
+                    event_arr.retain(|h| !flat_hook_matches(format, h, matcher, command));
                     if event_arr.is_empty() {
                         hooks.remove(event);
                     }
@@ -2579,7 +2585,10 @@ pub fn restore_hook(
                 let arr = event_arr
                     .as_array_mut()
                     .ok_or_else(|| HkError::ConfigCorrupted("hook event is not an array".into()))?;
-                arr.push(entry.clone());
+                match entry {
+                    serde_json::Value::Array(entries) => arr.extend(entries.iter().cloned()),
+                    _ => arr.push(entry.clone()),
+                }
             }
             HookFormat::Windsurf => {
                 let hooks = config
@@ -3072,10 +3081,19 @@ pub fn read_hook_config(
             }
             Ok(None)
         }
-        HookFormat::Cursor | HookFormat::Copilot => Ok(event_arr
-            .iter()
-            .find(|hook| flat_hook_matches(hook, matcher, command))
-            .cloned()),
+        HookFormat::Cursor | HookFormat::Copilot => {
+            // Entries that differ only in other keys are one row, and
+            // `remove_hook` takes them all out, so all of them are saved.
+            let mut entries: Vec<serde_json::Value> = event_arr
+                .iter()
+                .filter(|hook| flat_hook_matches(format, hook, matcher, command))
+                .cloned()
+                .collect();
+            Ok(match entries.len() {
+                0 | 1 => entries.pop(),
+                _ => Some(serde_json::Value::Array(entries)),
+            })
+        }
         HookFormat::Windsurf => {
             for entry in event_arr {
                 if entry.get("command").and_then(|v| v.as_str()) == Some(command)

@@ -438,12 +438,15 @@ fn toggle_hook(
             let saved = store.get_disabled_config(&ext.id)?.ok_or_else(|| {
                 HkError::NotFound(format!("No saved config for hook '{}'", ext.name))
             })?;
-            let entry: serde_json::Value = serde_json::from_str(&saved)?;
+            let mut entry: serde_json::Value = serde_json::from_str(&saved)?;
             let config_path = config_paths.first().ok_or_else(|| {
                 HkError::NotFound(format!("No hook config path for '{}'", ext.name))
             })?;
             // An event name never contains `:`, unlike a matcher.
             let event = ext.name.split(':').next().unwrap_or_default();
+            if a.hook_format() == adapter::HookFormat::ClaudeLike {
+                keep_own_handlers(&mut entry, ext, a.as_ref(), event);
+            }
             deployer::restore_hook(config_path, event, &entry, a.hook_format())?;
             store.set_disabled_config(&ext.id, None)?;
         } else {
@@ -485,17 +488,51 @@ pub(crate) fn hooks_on_disk<'a>(
             .read_hooks_from(config_path)
             .into_iter()
             .filter(|hook| {
-                let name = format!(
-                    "{}:{}:{}",
-                    hook.event,
-                    hook.matcher.as_deref().unwrap_or("*"),
-                    hook.command
-                );
-                crate::scanner::stable_id_with_scope_for(&name, "hook", adapter.name(), &ext.scope)
-                    == ext.id
+                is_row_for(
+                    ext,
+                    adapter,
+                    &hook.event,
+                    hook.matcher.as_deref(),
+                    &hook.command,
+                )
             })
             .map(move |hook| (config_path.clone(), hook))
     })
+}
+
+fn is_row_for(
+    ext: &Extension,
+    adapter: &dyn adapter::AgentAdapter,
+    event: &str,
+    matcher: Option<&str>,
+    command: &str,
+) -> bool {
+    let name = format!("{event}:{}:{command}", matcher.unwrap_or("*"));
+    crate::scanner::stable_id_with_scope_for(&name, "hook", adapter.name(), &ext.scope) == ext.id
+}
+
+/// Earlier versions saved a hook's whole group when disabling it. Trim such a
+/// snapshot to the row's own handler, since the others never left the file.
+fn keep_own_handlers(
+    group: &mut serde_json::Value,
+    ext: &Extension,
+    adapter: &dyn adapter::AgentAdapter,
+    event: &str,
+) {
+    let matcher = group
+        .get("matcher")
+        .and_then(|v| v.as_str())
+        .map(String::from);
+    let Some(handlers) = group.get_mut("hooks").and_then(|v| v.as_array_mut()) else {
+        return;
+    };
+    let is_own = |handler: &serde_json::Value| {
+        adapter::hook_handler(handler)
+            .is_some_and(|(text, _)| is_row_for(ext, adapter, event, matcher.as_deref(), text))
+    };
+    if handlers.iter().any(is_own) {
+        handlers.retain(is_own);
+    }
 }
 
 /// Reconstruct the config-file plugin key (e.g. "name@marketplace") from extension metadata.
@@ -2907,6 +2944,7 @@ mod tests {
             "version": 1,
             "hooks": { "preToolUse": [
                 { "command": "./guard.sh", "matcher": "MCP:create_issue", "timeout": 30 },
+                { "command": "./guard.sh", "matcher": "MCP:create_issue", "timeout": 5 },
                 { "command": "./all.sh", "matcher": "*" }
             ] }
         });
@@ -2998,6 +3036,16 @@ mod tests {
             .collect();
         commands.sort();
         assert_eq!(commands, ["fmt.sh", "lint.sh"]);
+
+        // A snapshot from an earlier version holds the whole group.
+        toggle_extension_with_adapters(&store, &adapters, &fmt.id, false).unwrap();
+        let whole_group = r#"{"matcher":"Write","hooks":[
+            {"type":"command","command":"fmt.sh"},{"type":"command","command":"lint.sh"}]}"#;
+        store
+            .set_disabled_config(&fmt.id, Some(whole_group))
+            .unwrap();
+        toggle_extension_with_adapters(&store, &adapters, &fmt.id, true).unwrap();
+        assert_eq!(adapters[0].read_hooks().len(), 2);
     }
 
     // -----------------------------------------------------------------------
