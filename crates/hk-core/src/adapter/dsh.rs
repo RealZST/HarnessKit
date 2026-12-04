@@ -48,9 +48,11 @@ fn resolve_homes(
 ) -> (PathBuf, PathBuf) {
     (
         dsh_home
+            .filter(|dir| !dir.is_empty())
             .map(PathBuf::from)
             .unwrap_or_else(|| home.join(".dsh")),
         agents_home
+            .filter(|dir| !dir.is_empty())
             .map(PathBuf::from)
             .unwrap_or_else(|| home.join(".agents")),
     )
@@ -976,10 +978,12 @@ mod tests {
         assert_eq!(dsh, PathBuf::from("/custom/dsh"));
         assert_eq!(agents, PathBuf::from("/custom/agents"));
 
-        // Both unset → ~/.dsh and ~/.agents fallbacks.
-        let (dsh, agents) = resolve_homes(None, None, home);
-        assert_eq!(dsh, home.join(".dsh"));
-        assert_eq!(agents, home.join(".agents"));
+        // Unset or empty → ~/.dsh and ~/.agents fallbacks.
+        for unset in [None, Some("".into())] {
+            let (dsh, agents) = resolve_homes(unset.clone(), unset, home);
+            assert_eq!(dsh, home.join(".dsh"));
+            assert_eq!(agents, home.join(".agents"));
+        }
 
         // DSH_HOME set, DSH_AGENTS_HOME unset → mixed.
         let (dsh, agents) = resolve_homes(Some("/custom/dsh".into()), None, home);

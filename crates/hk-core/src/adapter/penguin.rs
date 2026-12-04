@@ -28,6 +28,7 @@ impl Default for PenguinAdapter {
 /// can be tested without racing other adapter tests.
 fn resolve_home(penguin_home: Option<std::ffi::OsString>, home: &Path) -> PathBuf {
     penguin_home
+        .filter(|dir| !dir.is_empty())
         .map(PathBuf::from)
         .unwrap_or_else(|| home.join(".penguin").join("data"))
 }
@@ -178,10 +179,12 @@ mod tests {
             resolve_home(Some("/custom/penguin".into()), home),
             PathBuf::from("/custom/penguin")
         );
-        assert_eq!(
-            resolve_home(None, home),
-            PathBuf::from("/home/u/.penguin/data")
-        );
+        for unset in [None, Some("".into())] {
+            assert_eq!(
+                resolve_home(unset, home),
+                PathBuf::from("/home/u/.penguin/data")
+            );
+        }
     }
 
     #[test]
