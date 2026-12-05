@@ -115,11 +115,11 @@ describe("OverviewLive", () => {
   });
 
   it("moves Up and Down to the nearest card in the row above or below", async () => {
-    // Three cards a row, 100px apart, 17 cards: rows of 3, and the last row's two cards centred. The second card is
+    // Three cards a row, 100px apart, with any incomplete last row centred. The second card is
     // lifted 2px, as the card in view is.
     const place = (i: number) => {
       const row = Math.floor(i / 3);
-      const inRow = row === 5 ? 2 : 3;
+      const inRow = Math.min(3, AGENT_COUNT - row * 3);
       const left = (300 - inRow * 100) / 2 + (i % 3) * 100;
       const top = row * 100 - (i === 1 ? 2 : 0);
       return { top, left, width: 90, height: 90, right: left + 90, bottom: top + 90, x: left, y: top, toJSON() {} } as DOMRect;
@@ -132,7 +132,7 @@ describe("OverviewLive", () => {
     expect(buttons[4]).toHaveFocus();
     await userEvent.keyboard("{ArrowUp}{ArrowUp}");
     expect(buttons[1]).toHaveFocus();
-    // From the middle of a full row into the two-card row: the nearer of the two.
+    // Moving up from the last card and back down reaches its nearest column.
     await userEvent.keyboard("{End}{ArrowUp}{ArrowDown}");
     expect(buttons[AGENT_COUNT - 1]).toHaveFocus();
   });

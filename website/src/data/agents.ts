@@ -20,6 +20,7 @@ export const AGENTS: readonly Agent[] = [
   { id: "omp", name: "Oh My Pi", supports: ["skill", "mcp", "plugin", "cli"] },
   { id: "dsh", name: "DeepSeek Harness", supports: ["skill", "mcp", "plugin", "cli"] },
   { id: "grok", name: "Grok Build", supports: ALL },
+  { id: "qoder", name: "Qoder", supports: ALL },
   { id: "qoder-cn", name: "Qoder CN", supports: ALL },
   { id: "openclaw", name: "OpenClaw", supports: ["skill", "mcp", "cli"] },
   { id: "penguin", name: "PenguinHarness", supports: ["skill"] },

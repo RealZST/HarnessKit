@@ -18,7 +18,7 @@ describe("agents data", () => {
     for (const a of AGENTS) expect(a.supports).toContain("skill");
   });
   it("has the agent count the landing's drawings are set up for", () => {
-    expect(AGENT_COUNT, "the Overview window needs the new agent's sample count (MOCK_EXT_COUNTS) and a SCATTER start (OverviewLive.tsx)").toBe(17);
+    expect(AGENT_COUNT, "the Overview window needs a SCATTER start for the new agent (OverviewLive.tsx)").toBe(18);
   });
   it("supports only uses known kinds", () => {
     for (const a of AGENTS) for (const k of a.supports) expect(EXTENSION_KINDS).toContain(k);

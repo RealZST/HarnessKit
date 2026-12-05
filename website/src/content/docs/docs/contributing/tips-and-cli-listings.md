@@ -47,6 +47,7 @@ Tip of the Day and the Marketplace's CLI tab read their content from the public 
 | Oh My Pi | `omp` |
 | DeepSeek Harness | `dsh` |
 | Grok Build | `grok` |
+| Qoder | `qoder` |
 | Qoder CN | `qoder-cn` |
 | OpenClaw | `openclaw` |
 | PenguinHarness | `penguin` |

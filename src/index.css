@@ -101,6 +101,7 @@
   --agent-omp: oklch(0.58 0.13 160);
   --agent-dsh: oklch(0.55 0.15 270);
   --agent-grok: oklch(0.38 0.04 75);
+  --agent-qoder: oklch(0.52 0.11 195);
   --agent-qoder-cn: oklch(0.52 0.11 195);
   --agent-openclaw: oklch(0.62 0.19 35);
   --agent-penguin: oklch(0.5 0.2 262);
@@ -212,6 +213,7 @@
   --agent-omp: oklch(0.78 0.11 160);
   --agent-dsh: oklch(0.75 0.13 270);
   --agent-grok: oklch(0.86 0.04 75);
+  --agent-qoder: oklch(0.76 0.1 195);
   --agent-qoder-cn: oklch(0.76 0.1 195);
   --agent-openclaw: oklch(0.7 0.17 35);
   --agent-penguin: oklch(0.74 0.14 262);
@@ -317,6 +319,7 @@
   --agent-omp: oklch(0.58 0.13 160);
   --agent-dsh: oklch(0.55 0.15 270);
   --agent-grok: oklch(0.38 0.04 75);
+  --agent-qoder: oklch(0.52 0.11 195);
   --agent-qoder-cn: oklch(0.52 0.11 195);
   --agent-openclaw: oklch(0.62 0.19 35);
   --agent-penguin: oklch(0.5 0.2 262);
@@ -416,6 +419,7 @@
   --agent-omp: oklch(0.78 0.11 160);
   --agent-dsh: oklch(0.75 0.13 270);
   --agent-grok: oklch(0.86 0.04 75);
+  --agent-qoder: oklch(0.76 0.1 195);
   --agent-qoder-cn: oklch(0.76 0.1 195);
   --agent-openclaw: oklch(0.7 0.17 35);
   --agent-penguin: oklch(0.74 0.14 262);
@@ -527,6 +531,7 @@
   --agent-omp: oklch(0.58 0.13 160);
   --agent-dsh: oklch(0.55 0.15 270);
   --agent-grok: oklch(0.38 0.04 75);
+  --agent-qoder: oklch(0.52 0.11 195);
   --agent-qoder-cn: oklch(0.52 0.11 195);
   --agent-openclaw: oklch(0.62 0.19 35);
   --agent-penguin: oklch(0.5 0.2 262);
@@ -632,6 +637,7 @@
   --agent-omp: oklch(0.78 0.11 160);
   --agent-dsh: oklch(0.75 0.13 270);
   --agent-grok: oklch(0.86 0.04 75);
+  --agent-qoder: oklch(0.76 0.1 195);
   --agent-qoder-cn: oklch(0.76 0.1 195);
   --agent-openclaw: oklch(0.7 0.17 35);
   --agent-penguin: oklch(0.74 0.14 262);
@@ -715,6 +721,7 @@ html.dark[data-theme="tiesen"][data-no-vibrancy="true"] {
   --color-agent-omp: var(--agent-omp);
   --color-agent-dsh: var(--agent-dsh);
   --color-agent-grok: var(--agent-grok);
+  --color-agent-qoder: var(--agent-qoder);
   --color-agent-qoder-cn: var(--agent-qoder-cn);
   --color-agent-openclaw: var(--agent-openclaw);
   --color-agent-penguin: var(--agent-penguin);

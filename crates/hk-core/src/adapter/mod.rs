@@ -15,7 +15,7 @@ pub mod openclaw;
 pub mod opencode;
 pub mod penguin;
 pub mod pi;
-pub mod qoder_cn;
+pub mod qoder;
 pub mod windsurf;
 
 use crate::models::ConfigScope;
@@ -1073,7 +1073,8 @@ pub fn all_adapters() -> Vec<Box<dyn AgentAdapter>> {
         Box::new(omp::OmpAdapter::new()),
         Box::new(dsh::DshAdapter::new()),
         Box::new(grok::GrokAdapter::new()),
-        Box::new(qoder_cn::QoderCnAdapter::new()),
+        Box::new(qoder::QoderAdapter::new()),
+        Box::new(qoder::QoderAdapter::for_edition(qoder::QoderEdition::China)),
         Box::new(openclaw::OpenClawAdapter::new()),
         Box::new(penguin::PenguinAdapter::new()),
         Box::new(pi::PiAdapter::new()),
@@ -1160,9 +1161,9 @@ mod tests {
     }
 
     #[test]
-    fn test_all_adapters_returns_seventeen() {
+    fn test_all_adapters_returns_eighteen() {
         let adapters = all_adapters();
-        assert_eq!(adapters.len(), 17);
+        assert_eq!(adapters.len(), 18);
         let names: Vec<&str> = adapters.iter().map(|a| a.name()).collect();
         assert_eq!(
             names,
@@ -1180,6 +1181,7 @@ mod tests {
                 "omp",
                 "dsh",
                 "grok",
+                "qoder",
                 "qoder-cn",
                 "openclaw",
                 "penguin",
@@ -1274,6 +1276,7 @@ mod tests {
             ("hermes", false, false, false, true, true), // global-only (hermes-agent#4667)
             ("dsh", true, false, false, false, true), // MCP is cordis-layer only; no own hook format
             ("grok", true, true, true, true, true),
+            ("qoder", true, false, true, true, true), // project MCP merge pending
             ("qoder-cn", true, false, true, true, true), // project MCP merge pending
             ("openclaw", false, false, false, false, true), // global-only: gateway state dir; hooks are JS handlers
             ("penguin", false, false, false, false, true), // read-only discovery; no hook format, like dsh
@@ -1429,6 +1432,7 @@ mod tests {
             ("omp", ".omp/skills"),
             ("dsh", ".dsh/skills"),
             ("grok", ".grok/skills"),
+            ("qoder", ".agents/skills"), // Universal alias, confirmed in app.asar
             ("qoder-cn", ".agents/skills"), // Universal standard alias, confirmed in app.asar
             ("pi", ".pi/skills"),
             // hermes is global-only — no project skill dir (hermes-agent#4667).

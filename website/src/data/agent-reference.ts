@@ -376,6 +376,33 @@ export const AGENT_REFERENCE: readonly AgentReference[] = [
     ],
   },
   {
+    id: "qoder",
+    homeDir: "~/.qoder/",
+    skillDirs: { global: ["~/.qoder/skills/", "~/.agents/skills/"], project: ["<project>/.agents/skills/"] },
+    readsSharedAgentsSkills: true,
+    mcp: { file: "~/.qoder/settings.json", format: "JSON", key: "mcpServers" },
+    rulesFiles: [
+      "~/.qoder/AGENTS.md",
+      "~/.qoder/rules/",
+      "<project>/AGENTS.md",
+      "<project>/AGENTS.local.md",
+      "<project>/.qoder/rules/",
+    ],
+    hooks: {
+      file: "~/.qoder/settings.json",
+      projectFile: "<project>/.qoder/settings.json",
+      nativeFormat: "Claude Code JSON",
+      eventNames: "Claude Code",
+    },
+    nativeDisable: {},
+    notes: [
+      "HarnessKit installs project skills into the shared `<project>/.agents/skills/` folder, which it also lists under Codex, Antigravity and Pi. Skills you put in `<project>/.qoder/skills/` yourself aren't listed.",
+      "HarnessKit doesn't manage Qoder's project-level MCP servers.",
+      "`QODER_CONFIG_DIR` moves the user configuration folder; shared `~/.agents/skills/` and project paths stay unchanged.",
+      "HarnessKit doesn't read Qoder's own `skills.disabled` list in `settings.json`, so a skill turned off there still shows as on.",
+    ],
+  },
+  {
     id: "qoder-cn",
     homeDir: "~/.qoder-cn/",
     skillDirs: { global: ["~/.qoder-cn/skills/", "~/.agents/skills/"], project: ["<project>/.agents/skills/"] },
@@ -398,7 +425,7 @@ export const AGENT_REFERENCE: readonly AgentReference[] = [
     notes: [
       "HarnessKit installs project skills into the shared `<project>/.agents/skills/` folder, which it also lists under Codex, Antigravity and Pi. Skills you put in `<project>/.qoder/skills/` yourself aren't listed.",
       "HarnessKit doesn't manage Qoder CN's project-level MCP servers.",
-      "HarnessKit doesn't read `QODERCN_CONFIG_DIR`, so it looks for Qoder CN in `~/.qoder-cn/` only.",
+      "`QODERCN_CONFIG_DIR` moves the user configuration folder; shared `~/.agents/skills/` and project paths stay unchanged.",
       "HarnessKit doesn't read Qoder CN's own `skills.disabled` list in `settings.json`, so a skill turned off there still shows as on.",
     ],
   },
