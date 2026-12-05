@@ -11,7 +11,7 @@ export const SCATTER: Record<string, { x: number; y: number; r: number }> = {
   cursor: { x: -120, y: 70, r: 10 }, antigravity: { x: -180, y: 10, r: -20 }, copilot: { x: 150, y: 80, r: 15 },
   windsurf: { x: 0, y: 108, r: -6 }, opencode: { x: 210, y: -10, r: 8 }, hermes: { x: -60, y: -115, r: 18 },
   kiro: { x: 40, y: -126, r: -10 }, omp: { x: -200, y: 60, r: 22 }, dsh: { x: 90, y: 135, r: 7 },
-  grok: { x: -30, y: 145, r: -12 }, "qoder-cn": { x: 180, y: 100, r: -14 }, openclaw: { x: -170, y: -110, r: 16 },
+  grok: { x: -30, y: 145, r: -12 }, qoder: { x: 210, y: -90, r: 10 }, "qoder-cn": { x: 180, y: 100, r: -14 }, openclaw: { x: -170, y: -110, r: 16 },
   penguin: { x: -130, y: 145, r: 16 }, pi: { x: -80, y: 160, r: -18 },
 };
 

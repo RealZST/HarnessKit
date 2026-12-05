@@ -258,8 +258,8 @@ describe("sortAgentNames", () => {
 });
 
 describe("AGENT_ORDER", () => {
-  it("lists 17 agents with pi last", () => {
-    expect(AGENT_ORDER).toHaveLength(17);
+  it("lists 18 agents with pi last", () => {
+    expect(AGENT_ORDER).toHaveLength(18);
     expect(AGENT_ORDER[AGENT_ORDER.length - 1]).toBe("pi");
   });
 });
@@ -275,6 +275,8 @@ describe("agentDisplayName", () => {
     expect(agentDisplayName("omp")).toBe("Oh My Pi");
     expect(agentDisplayName("dsh")).toBe("DeepSeek");
     expect(agentDisplayName("grok")).toBe("Grok Build");
+    expect(agentDisplayName("qoder")).toBe("Qoder");
+    expect(agentDisplayName("qoder-cn")).toBe("Qoder CN");
     expect(agentDisplayName("penguin")).toBe("Penguin");
   });
 
