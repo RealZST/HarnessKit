@@ -51,7 +51,7 @@ A maintainer then checks each candidate against `tips/TIPS_GUIDELINES.md` in the
 
 :::caution[Limitations]
 - **Coverage is uneven.** Some agents have few tips or none. If none of your agents has a tip and the file has no `general` tips, the Overview shows no tip card. For the current coverage, see [`tips.json`](https://github.com/RealZST/harnesskit-resources/blob/main/tips/tips.json).
-- **The guidelines miss some agent ids.** `tips/TIPS_GUIDELINES.md` does not list `qoder-cn`, `openclaw`, `penguin` or `pi`. `tips/sources.json` has no sources for them, so the crawl never proposes tips for them.
+- **The guidelines miss some agent ids.** `tips/TIPS_GUIDELINES.md` does not list `qoder`, `qoder-cn`, `openclaw`, `penguin` or `pi`. `tips/sources.json` has no sources for them, so the crawl never proposes tips for them.
 - **Switched-off agents still count.** The filter uses every agent HarnessKit detects, including agents you turned off in Settings.
 - **An offline copy can be old.** The cached file never expires, so offline you see tips from the last successful download.
 - **No built-in tips.** If the first download fails, because you are offline or raw.githubusercontent.com is blocked, there is no cache and no tip card.

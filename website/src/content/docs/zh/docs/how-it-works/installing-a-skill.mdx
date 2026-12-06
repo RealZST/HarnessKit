@@ -80,8 +80,8 @@ Gemini CLI、Cursor 等其他读取 `~/.agents/skills/` 的 agent 中，也会�
 ## 局限
 
 :::caution[局限]
-- **`~/.agents/skills/` 是共享的**。Codex 把全局 skill 安装在这里。Gemini CLI、Cursor、Copilot、Devin Desktop、OpenCode、DeepSeek Harness、Grok Build、Qoder CN 和 Pi 也读取这个目录，OpenClaw 使用默认状态目录时也会读取。这里的 skill 只有一份，由这些 agent 共用，因此为一个 agent 删除后，其他 agent 也随之失去该 skill。
-- **项目中也有共享目录**。Codex、Antigravity 和 Qoder CN 把项目 skill 安装到 `<project>/.agents/skills/`，Gemini CLI、Copilot、Grok Build、DeepSeek Harness 和 Pi 也读取这个目录。在这里为其中一个 agent 删除 skill 后，其他 agent 也随之失去该 skill。
+- **`~/.agents/skills/` 是共享的**。Codex 把全局 skill 安装在这里。Gemini CLI、Cursor、Copilot、Devin Desktop、OpenCode、DeepSeek Harness、Grok Build、Qoder、Qoder CN 和 Pi 也读取这个目录，OpenClaw 使用默认状态目录时也会读取。这里的 skill 只有一份，由这些 agent 共用，因此为一个 agent 删除后，其他 agent 也随之失去该 skill。
+- **项目中也有共享目录**。Codex、Antigravity、Qoder 和 Qoder CN 把项目 skill 安装到 `<project>/.agents/skills/`，Gemini CLI、Copilot、Grok Build、DeepSeek Harness 和 Pi 也读取这个目录。在这里为其中一个 agent 删除 skill 后，其他 agent 也随之失去该 skill。
 - **禁用按名称和范围生效，而非按 agent**。在 Claude Code 中禁用一个 skill，同一范围内 Codex 的同名副本也会一并禁用。
 - **同名 skill 或被跳过，或被合并**。**安装到智能体**遇到已有同名 skill 的 agent 时会跳过。若勾选**覆盖已有副本**，或从市场、Git、本地安装，则直接复制到已有的文件夹上：同名文件替换为新文件，多出的旧文件保留。更新时，该范围内每一份同名副本都会这样处理，并且都会记录更新后那个 skill 的来源。如需完全替换一个 skill，请先删除旧副本，再安装。
 - **来源按文件夹的修改时间选择**。一行中有多份副本时，HarnessKit 从最近修改的那一份安装，依据的是 skill 文件夹的修改时间。直接编辑 `SKILL.md` 不一定会改变这个时间，因此你最后修改的那份不一定会被选中。安装之前，尤其是覆盖之前，请先确认哪一份是最新的。

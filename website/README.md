@@ -47,7 +47,7 @@ Before shipping a landing change, check its touch targets by hand: `npm run buil
 
 1. Add the row to `src/data/agents.ts` in `AGENT_ORDER` position, and to `src/data/agent-reference.ts`.
 2. Add its mascot to the app first (`src/components/shared/agent-mascot/`). The site imports the app's mascots through the `@app-mascots/*` alias; nothing to copy.
-3. Give its Overview card a sample count in `MOCK_EXT_COUNTS` (`src/components/landing/mocks/mock-data.ts`) and a start position in `SCATTER` (`src/components/landing/OverviewLive.tsx`).
+3. Give its Overview card a start position in `SCATTER` (`src/components/landing/OverviewLive.tsx`).
 4. Run `npm test`. Counts in copy come from `AGENT_COUNT`, so the prose updates itself, and `src/data/agent-card.test.ts` says if the App's card shows a shorter name or a new click duration.
 
 ## Writing rules

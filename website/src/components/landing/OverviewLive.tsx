@@ -1,5 +1,5 @@
 import { type CSSProperties, type FocusEvent, type KeyboardEvent, type PointerEvent, useEffect, useId, useRef, useState } from "react";
-import { AGENTS } from "../../data/agents";
+import { WALL_AGENTS } from "../../data/agents";
 import { CARD_MASCOT_SIZE, CLIPPED_CARDS, MASCOT_CLIPS, cardName, clickDuration } from "../../data/agent-card";
 import type { CopyShape } from "../../data/copy/en";
 import { Mascot } from "../shared/Mascot";
@@ -11,13 +11,13 @@ export const SCATTER: Record<string, { x: number; y: number; r: number }> = {
   cursor: { x: -120, y: 70, r: 10 }, antigravity: { x: -180, y: 10, r: -20 }, copilot: { x: 150, y: 80, r: 15 },
   windsurf: { x: 0, y: 108, r: -6 }, opencode: { x: 210, y: -10, r: 8 }, hermes: { x: -60, y: -115, r: 18 },
   kiro: { x: 40, y: -126, r: -10 }, omp: { x: -200, y: 60, r: 22 }, dsh: { x: 90, y: 135, r: 7 },
-  grok: { x: -30, y: 145, r: -12 }, "qoder-cn": { x: 180, y: 100, r: -14 }, openclaw: { x: -170, y: -110, r: 16 },
+  grok: { x: -30, y: 145, r: -12 }, qoder: { x: 180, y: 100, r: -14 }, openclaw: { x: -170, y: -110, r: 16 },
   penguin: { x: -130, y: 145, r: 16 }, pi: { x: -80, y: 160, r: -18 },
 };
 
 interface Props { t: CopyShape["overview"] }
 
-// Arrow keys move along the cards in AGENTS order (Left, Right), to the nearest card in the row above or below (Up,
+// Arrow keys move along the cards in WALL_AGENTS order (Left, Right), to the nearest card in the row above or below (Up,
 // Down: rows depend on the screen, so it goes by where the cards are), or to the first or last (Home, End).
 function step(key: string, from: number, cards: readonly HTMLElement[]): number | undefined {
   if (key === "ArrowLeft") return Math.max(from - 1, 0);
@@ -43,14 +43,14 @@ function step(key: string, from: number, cards: readonly HTMLElement[]): number 
 }
 
 // The App's Overview page, one card per agent, with the App's own mascot interactions: hover or keyboard focus
-// plays a card's loop, a click (Enter, Space, tap) its one-shot. The cards are one Tab stop, the arrow keys move
+// plays a card's hover animation, a click (Enter, Space, tap) its one-shot. The cards are one Tab stop, the arrow keys move
 // between them (roving tabindex). While the keyboard drives the cards, a mouse resting on another card stays out of
 // it until it moves: the focused card is the one in view.
 export default function OverviewLive({ t }: Props) {
   const [hovered, setHovered] = useState<string | null>(null);
   const [focused, setFocused] = useState<string | null>(null);
   // The card that Tab reaches: the first until another takes focus.
-  const [current, setCurrent] = useState(AGENTS[0].id);
+  const [current, setCurrent] = useState(WALL_AGENTS[0].id);
   // The keyboard moved focus last; a moving pointer takes over again (onPointerMove).
   const [keys, setKeys] = useState(false);
   const [clicked, setClicked] = useState<ReadonlySet<string>>(new Set());
@@ -134,14 +134,14 @@ export default function OverviewLive({ t }: Props) {
         <ul ref={gridRef} className={gathered ? "ov-grid is-gathered" : "ov-grid"} role="list" aria-label={t.listLabel}
           aria-describedby={keysId} data-keys={keys || undefined} onKeyDown={onKey} onBlur={clearWhenFocusLeaves}
           onPointerMove={pointerMoved} onPointerDown={() => setKeys(false)}>
-          {AGENTS.map((a, i) => {
+          {WALL_AGENTS.map((a, i) => {
             const s = SCATTER[a.id] ?? { x: 0, y: 0, r: 0 };
             const clip = MASCOT_CLIPS[a.id];
             const on = shown === a.id;
             const cardClass = ["ov-card", on && "on", CLIPPED_CARDS.has(a.id) && "clip"].filter(Boolean).join(" ");
             return (
               <li key={a.id} className="ov-cell" style={{ "--sx": `${s.x}px`, "--sy": `${s.y}px`, "--sr": `${s.r}deg`, "--i": i } as CSSProperties}>
-                <button type="button" className={cardClass} tabIndex={a.id === current ? 0 : -1}
+                <button type="button" className={cardClass} data-agent={a.id} tabIndex={a.id === current ? 0 : -1}
                   onMouseEnter={() => setHovered(a.id)} onFocus={(e) => focus(a.id, e.currentTarget)} onClick={() => click(a.id)}>
                   <span className={clip ? "ov-mascot clip" : "ov-mascot"} style={clip ? { "--clip-top": `${clip.top}px` } as CSSProperties : undefined}>
                     <Mascot name={a.id} size={CARD_MASCOT_SIZE} animated={on} clicked={clicked.has(a.id)} />

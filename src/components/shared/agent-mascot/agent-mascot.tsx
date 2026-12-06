@@ -16,7 +16,7 @@ import { OpenClawMascot } from "./openclaw-mascot";
 import { OpencodeMascot } from "./opencode-mascot";
 import { PenguinMascot } from "./penguin-mascot";
 import { PiMascot } from "./pi-mascot";
-import { QoderCnMascot } from "./qoder-cn-mascot";
+import { QoderCnMascot, QoderMascot } from "./qoder-mascot";
 
 interface AgentMascotProps {
   name: string;
@@ -92,9 +92,14 @@ const MASCOT_MAP: Record<
     className: "mascot-grok",
     scale: 0.95,
   },
+  qoder: {
+    component: QoderMascot,
+    className: "mascot-qoder",
+    scale: 0.9,
+  },
   "qoder-cn": {
     component: QoderCnMascot,
-    className: "mascot-qoder-cn",
+    className: "mascot-qoder",
     scale: 0.9,
   },
   openclaw: {

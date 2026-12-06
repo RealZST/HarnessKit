@@ -1,9 +1,12 @@
-// Qoder CN (desktop bundle com.qodercn.app) — data root ~/.qoder-cn.
-// Layout verified against a real install (2026-09).
+// Qoder and Qoder CN: one layout, two user config roots (`~/.qoder`,
+// `~/.qoder-cn`). Each edition's desktop app and CLI share its root; both
+// editions use `<project>/.qoder/` in a project.
+// CN layout verified against 0.3.4 (2026-09); shared layout and edition
+// config roots checked in Qoder 0.6.2 / Qoder CN 0.5.14 app bundles (2026-12).
+// Docs: https://docs.qoder.com/cli (CN mirror: https://docs.qoder.cn/cli).
 //
 // MCP: `settings.json` under the top-level `mcpServers` key, Claude-style
 // entry schema ({command,args,env} plus {type,url,headers} for remote).
-// Official docs: https://docs.qoder.cn/cli/mcp-servers
 // A bare `mcp.json` also sits at the root; it is an empty placeholder the
 // desktop app creates at startup (birth == mtime, never written, absent from
 // the docs), so it is NOT a config surface here.
@@ -15,7 +18,7 @@
 //
 // Hooks: the `hooks` key of `settings.json` (user) and `.qoder/settings.json`
 // (project), same shape and event names as Claude Code
-// (https://docs.qoder.cn/cli/hooks-reference). No per-hook enabled flag, so
+// (https://docs.qoder.com/cli/hooks-reference). No per-hook enabled flag, so
 // toggling uses the default remove + DB snapshot path. Project hooks are
 // skipped in untrusted folders only if the user turns on
 // `security.folderTrust.enabled`, which is off unless set.
@@ -23,25 +26,59 @@
 use super::{AgentAdapter, HookEntry, McpServerEntry, PluginEntry, ProjectMarker, RemoteMcpSchema};
 use std::path::{Path, PathBuf};
 
-pub struct QoderCnAdapter {
-    home: PathBuf,
+#[derive(Clone, Copy)]
+pub enum QoderEdition {
+    International,
+    China,
 }
 
-impl Default for QoderCnAdapter {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl QoderCnAdapter {
-    pub fn new() -> Self {
-        Self {
-            home: crate::home_dir(),
+impl QoderEdition {
+    fn name(self) -> &'static str {
+        match self {
+            Self::International => "qoder",
+            Self::China => "qoder-cn",
         }
     }
-    #[cfg(test)]
-    pub fn with_home(home: PathBuf) -> Self {
-        Self { home }
+
+    fn config_dir_name(self) -> &'static str {
+        match self {
+            Self::International => ".qoder",
+            Self::China => ".qoder-cn",
+        }
+    }
+
+    fn config_dir_env(self) -> &'static str {
+        match self {
+            Self::International => "QODER_CONFIG_DIR",
+            Self::China => "QODERCN_CONFIG_DIR",
+        }
+    }
+}
+
+pub struct QoderAdapter {
+    home: PathBuf,
+    edition: QoderEdition,
+    config_dir: PathBuf,
+}
+
+impl QoderAdapter {
+    pub fn for_edition(edition: QoderEdition) -> Self {
+        Self::with_config_dir(
+            crate::home_dir(),
+            edition,
+            std::env::var_os(edition.config_dir_env()).map(PathBuf::from),
+        )
+    }
+
+    fn with_config_dir(home: PathBuf, edition: QoderEdition, config_dir: Option<PathBuf>) -> Self {
+        let config_dir = config_dir
+            .filter(|path| !path.as_os_str().is_empty())
+            .unwrap_or_else(|| home.join(edition.config_dir_name()));
+        Self {
+            home,
+            edition,
+            config_dir,
+        }
     }
 
     fn parse_json(path: &Path) -> Option<serde_json::Value> {
@@ -75,21 +112,19 @@ impl QoderCnAdapter {
     }
 }
 
-impl AgentAdapter for QoderCnAdapter {
+impl AgentAdapter for QoderAdapter {
     fn name(&self) -> &str {
-        "qoder-cn"
+        self.edition.name()
     }
     fn base_dir(&self) -> PathBuf {
-        self.home.join(".qoder-cn")
+        self.config_dir.clone()
     }
     fn detect(&self) -> bool {
         self.base_dir().exists()
     }
     fn skill_dirs(&self) -> Vec<PathBuf> {
-        // `~/.qoder-cn/skills` is the product-native root (85 skills observed
-        // loading from a live install); `~/.agents/skills` is the Universal
-        // Agent Skills alias Qoder CN also loads (app.asar tags skill sources
-        // "user" / ".agents/skills"; e.g. ~/.agents/skills/ego-browser loads).
+        // Each edition loads its own skills and the Universal Agent Skills
+        // alias (app bundles tag these as "user" and ".agents/skills").
         // Own dir first: install targets resolve through the canonical root.
         vec![
             self.base_dir().join("skills"),
@@ -106,7 +141,7 @@ impl AgentAdapter for QoderCnAdapter {
         ]
     }
     fn project_rules_patterns(&self) -> Vec<String> {
-        // `.qoder/rules/**/*.md` plus the AGENTS.md pair (docs.qoder.cn/cli/memory
+        // `.qoder/rules/**/*.md` plus the AGENTS.md pair (docs.qoder.com/cli/memory
         // calls them "static memory"; HK files them under Rules, same as the
         // global AGENTS.md above and Codex's AGENTS.md).
         vec![
@@ -225,7 +260,7 @@ impl AgentAdapter for QoderCnAdapter {
     }
 
     fn global_rules_files(&self) -> Vec<PathBuf> {
-        // AGENTS.md plus ~/.qoder-cn/rules/**/*.md (docs.qoder.cn/cli/memory).
+        // AGENTS.md plus `rules/**/*.md` (docs.qoder.com/cli/memory).
         let mut files = vec![self.base_dir().join("AGENTS.md")];
         files.extend(super::files_with_ext_recursive(
             &self.base_dir().join("rules"),
@@ -243,7 +278,7 @@ impl AgentAdapter for QoderCnAdapter {
     }
 
     fn external_project_memory(&self) -> Vec<(Option<PathBuf>, Vec<PathBuf>)> {
-        // ~/.qoder-cn/projects/<encoded-cwd>/memory/*.md — per-project memory
+        // `projects/<encoded-cwd>/memory/*.md` — per-project memory
         // stored outside the project tree, owner resolved from the dir's
         // session transcripts (Claude's pattern).
         let projects_dir = self.base_dir().join("projects");
@@ -268,8 +303,51 @@ mod tests {
     use super::super::{AgentAdapter, McpTransport};
     use super::*;
 
-    fn adapter_in(tmp: &Path) -> QoderCnAdapter {
-        QoderCnAdapter::with_home(tmp.to_path_buf())
+    fn adapter_in(tmp: &Path) -> QoderAdapter {
+        QoderAdapter::with_config_dir(tmp.to_path_buf(), QoderEdition::China, None)
+    }
+
+    #[test]
+    fn each_edition_has_its_own_config_dir_and_both_share_agents_skills() {
+        let tmp = tempfile::tempdir().unwrap();
+        let intl =
+            QoderAdapter::with_config_dir(tmp.path().into(), QoderEdition::International, None);
+        let cn = adapter_in(tmp.path());
+        assert_eq!((intl.name(), cn.name()), ("qoder", "qoder-cn"));
+        std::fs::create_dir_all(tmp.path().join(".qoder")).unwrap();
+        assert!(intl.detect());
+        assert!(!cn.detect());
+        for (adapter, dir) in [(&intl, ".qoder"), (&cn, ".qoder-cn")] {
+            let dir = tmp.path().join(dir);
+            assert_eq!(adapter.mcp_config_path(), dir.join("settings.json"));
+            assert_eq!(
+                adapter.skill_dirs(),
+                vec![dir.join("skills"), tmp.path().join(".agents/skills")]
+            );
+        }
+    }
+
+    #[test]
+    fn a_config_dir_override_moves_the_user_paths_and_an_empty_one_is_ignored() {
+        let tmp = tempfile::tempdir().unwrap();
+        let custom = tmp.path().join("custom");
+        let moved = QoderAdapter::with_config_dir(
+            tmp.path().into(),
+            QoderEdition::International,
+            Some(custom.clone()),
+        );
+        assert_eq!(moved.hook_config_path(), custom.join("settings.json"));
+        assert_eq!(moved.global_rules_files()[0], custom.join("AGENTS.md"));
+        assert_eq!(
+            moved.skill_dirs(),
+            vec![custom.join("skills"), tmp.path().join(".agents/skills")]
+        );
+        let empty = QoderAdapter::with_config_dir(
+            tmp.path().into(),
+            QoderEdition::International,
+            Some(PathBuf::new()),
+        );
+        assert_eq!(empty.base_dir(), tmp.path().join(".qoder"));
     }
 
     #[test]
@@ -361,25 +439,5 @@ mod tests {
         assert_eq!(groups.len(), 1);
         assert_eq!(groups[0].0, Some(PathBuf::from("/real/proj")));
         assert_eq!(groups[0].1.len(), 1);
-    }
-
-    #[test]
-    fn detect_and_paths() {
-        let tmp = tempfile::tempdir().unwrap();
-        let a = adapter_in(tmp.path());
-        assert!(!a.detect());
-        std::fs::create_dir_all(tmp.path().join(".qoder-cn")).unwrap();
-        assert!(a.detect());
-        assert_eq!(
-            a.skill_dirs(),
-            vec![
-                tmp.path().join(".qoder-cn").join("skills"),
-                tmp.path().join(".agents").join("skills"),
-            ]
-        );
-        assert_eq!(
-            a.mcp_config_path(),
-            tmp.path().join(".qoder-cn").join("settings.json")
-        );
     }
 }

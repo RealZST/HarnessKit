@@ -252,9 +252,16 @@ export function Onboarding({ onComplete }: OnboardingProps) {
    Step 0: Welcome (unchanged)
    ══════════════════════════════════════════════════════ */
 
+// Onboarding shows one entry per mark, and the two Qoder editions share
+// theirs.
+type OnboardingAgent = Exclude<(typeof AGENT_ORDER)[number], "qoder-cn">;
+const ONBOARDING_AGENTS = AGENT_ORDER.filter(
+  (name): name is OnboardingAgent => name !== "qoder-cn",
+);
+
 // Keyed by agent name so adding an entry to AGENT_ORDER forces TS to flag
 // missing values here, rather than silently producing `undefined` at runtime.
-const FLOAT_DELAYS: Record<(typeof AGENT_ORDER)[number], number> = {
+const FLOAT_DELAYS: Record<OnboardingAgent, number> = {
   claude: 0,
   codex: 0.4,
   gemini: 0.9,
@@ -268,13 +275,13 @@ const FLOAT_DELAYS: Record<(typeof AGENT_ORDER)[number], number> = {
   omp: 1.0,
   dsh: 1.7,
   grok: 2.1,
-  "qoder-cn": 0.5,
+  qoder: 0.5,
   openclaw: 1.2,
   penguin: 2.5,
   pi: 2.3,
 };
 const SCATTER_POSITIONS: Record<
-  (typeof AGENT_ORDER)[number],
+  OnboardingAgent,
   { x: number; y: number; r: number }
 > = {
   claude: { x: -140, y: -80, r: -15 },
@@ -290,7 +297,7 @@ const SCATTER_POSITIONS: Record<
   omp: { x: -200, y: 60, r: 22 },
   dsh: { x: 90, y: 135, r: 7 },
   grok: { x: -30, y: 145, r: -12 },
-  "qoder-cn": { x: 180, y: 100, r: -14 },
+  qoder: { x: 180, y: 100, r: -14 },
   openclaw: { x: -170, y: -110, r: 16 },
   penguin: { x: -130, y: 145, r: 16 },
   pi: { x: -80, y: 160, r: -18 },
@@ -312,8 +319,8 @@ function mascotRowWidth(count: number): number {
 // `clamp()` does the switch without a resize listener: the middle term is
 // hugely positive above the threshold (clamped to the full width) and hugely
 // negative below it (clamped to the half width).
-const FULL_ROW_WIDTH = mascotRowWidth(AGENT_ORDER.length);
-const HALF_ROW_WIDTH = mascotRowWidth(Math.ceil(AGENT_ORDER.length / 2));
+const FULL_ROW_WIDTH = mascotRowWidth(ONBOARDING_AGENTS.length);
+const HALF_ROW_WIDTH = mascotRowWidth(Math.ceil(ONBOARDING_AGENTS.length / 2));
 const SINGLE_ROW_MIN_VIEWPORT = FULL_ROW_WIDTH + 2 * ROW_SIDE_MARGIN;
 const AGENT_ROW_WIDTH = `clamp(${HALF_ROW_WIDTH}px, (100vw - ${SINGLE_ROW_MIN_VIEWPORT}px) * 9999, ${FULL_ROW_WIDTH}px)`;
 
@@ -380,7 +387,7 @@ function StepWelcome() {
             rowGap: MASCOT_ROW_GAP,
           }}
         >
-          {AGENT_ORDER.map((name, i) => {
+          {ONBOARDING_AGENTS.map((name, i) => {
             const s = SCATTER_POSITIONS[name];
             return (
               <div
@@ -939,7 +946,7 @@ function MockAgentFilesPreview() {
             borderColor: "color-mix(in oklch, var(--border) 50%, transparent)",
           }}
         >
-          {AGENT_ORDER.map((id, i) => (
+          {ONBOARDING_AGENTS.map((id, i) => (
             <div
               key={id}
               className="flex items-center gap-1.5 rounded-md px-1.5 py-1"
@@ -1504,7 +1511,7 @@ function MockMarketplacePreview() {
               Install to Agent
             </div>
             <div className="flex flex-wrap gap-1">
-              {AGENT_ORDER.map((id) => (
+              {ONBOARDING_AGENTS.map((id) => (
                 <div
                   key={id}
                   className="flex items-center gap-1 rounded-md border px-1.5 py-0.5"

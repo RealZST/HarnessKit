@@ -2,14 +2,16 @@
 import { Plus } from "lucide-react";
 import OverviewLiveIsland from "./OverviewLive";
 import type { CopyShape } from "../../data/copy/en";
-import { AGENT_COUNT, REPO } from "../../data/agents";
+import { REPO, WALL_AGENTS } from "../../data/agents";
 import { CARD_PADDING, CARD_WIDTH } from "../../data/agent-card";
 interface Props { t: CopyShape["overview"] }
 const { t } = Astro.props;
-// Even rows: half the agents per row on wide screens (9 + 8 for 17), a third on tablets (6 + 6 + 5), a sixth on
-// phones (3 per row, 2 in the last). The card is the App's (data/agent-card.ts).
+const cards = WALL_AGENTS.length;
+// Even rows: half the agents per row on wide screens, a third on tablets, a sixth on phones; a count that doesn't divide
+// evenly leaves the last row shorter. The card is the App's (data/agent-card.ts).
 const sizing = [
-  `--per-row-wide: ${Math.ceil(AGENT_COUNT / 2)}`, `--per-row-mid: ${Math.ceil(AGENT_COUNT / 3)}`, `--per-row-narrow: ${Math.ceil(AGENT_COUNT / 6)}`,
+  `--per-row-wide: ${Math.ceil(cards / 2)}`, `--per-row-mid: ${Math.ceil(cards / 3)}`, `--per-row-narrow: ${Math.ceil(cards / 6)}`,
+  `--last-row-wide: ${Math.floor(cards / 2)}`,
   `--card-w: ${CARD_WIDTH / 16}rem`, `--card-px: ${CARD_PADDING.x}px`, `--card-py: ${CARD_PADDING.y}px`,
 ].join("; ");
 ---
@@ -129,7 +131,7 @@ const sizing = [
   /* Phones: three cards a row leave each about 104px, which "Devin Desktop" at 14px overruns by a few. */
   @media (max-width: 40em) { .overview :global(.ov-name) { font-size: clamp(11px, 12cqi, 0.875rem); } }
 
-  /* The gather: each card starts at its SCATTER offset and settles in AGENTS order, decelerating with no
+  /* The gather: each card starts at its SCATTER offset and settles in WALL_AGENTS order, decelerating with no
      overshoot (ease-out-expo). The hidden start applies only under data-gather, which the inline script sets. */
   .overview :global(.ov-cell) {
     transition: transform 1100ms cubic-bezier(0.16, 1, 0.3, 1) calc(var(--i) * 60ms), opacity 600ms ease-out calc(var(--i) * 60ms);
@@ -146,25 +148,25 @@ const sizing = [
   .overview :global(.ov-caption) { margin-top: 18px; text-align: center; font-size: 0.875rem; color: var(--ink-muted); text-wrap: balance; }
   @media (hover: none) { .overview :global(.ov-hint-pointer) { display: none; } }
   @media (hover: hover) { .overview :global(.ov-hint-touch) { display: none; } }
-  @media (hover: hover) and (min-width: 68.75em) {
+  @media (hover: hover) and (min-width: 77em) {
     .overview :global(.ov-hint-pointer) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   }
   .overview :global(.ov-keys) { display: none; }
   .overview :global(.ov:has(.ov-card:focus-visible) .ov-keys) { display: inline; }
   .overview :global(.ov:has(.ov-card:focus-visible) :is(.ov-hint-pointer, .ov-hint-touch)) { display: none; }
-  /* The note sits beside the caption, under the window's right corner, and its arrow hooks up into the room the
-     shorter last row leaves and points at the last card. Wide screens only, where the rows are 9 + 8 and the caption
-     leaves room beside it. The pen is the audit note's (mocks.css .mock-note). The script above says when it draws;
+  /* The note sits beside the caption, under the window's right corner, and its arrow hooks up beside the last row
+     and points at the last card. Wide screens only: when the last row is full the arrow hangs outside the
+     grid, and needs the room. The pen is the audit note's (mocks.css .mock-note). The script above says when it draws;
      under reduced motion it simply appears then, and without JavaScript it is there from the start. */
   .stage { position: relative; }
   .note { display: none; transition: opacity 300ms; }
   /* The note's own box is the words alone; the arrow hangs off its right side, so the box never covers a card. */
-  /* Placed from the cards: the words end just past the shorter last row (8 cards to the first row's 9, half of it to
-     the right of the centre), and sit low enough that the arrow's tip, 98px over their foot, meets that row's middle
+  /* Placed from the cards: the words end just past the last row (half of it is to the right of the centre), and
+     sit low enough that the arrow's tip, 98px over their foot, meets that row's middle
      (41px over the grid's foot, which is 18px over the stage's). */
-  @media (min-width: 68.75em) {
+  @media (min-width: 77em) {
     .note {
-      --last-row-half: calc(((var(--per-row-wide) - 1) * var(--card-w) + (var(--per-row-wide) - 2) * 12px) / 2);
+      --last-row-half: calc((var(--last-row-wide) * var(--card-w) + (var(--last-row-wide) - 1) * 12px) / 2);
       position: absolute; right: calc(50% - var(--last-row-half) - 8px); bottom: -39px; display: block; pointer-events: none;
     }
   }

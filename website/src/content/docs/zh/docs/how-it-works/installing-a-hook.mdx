@@ -19,7 +19,7 @@ Claude Code 在调用工具前运行 hook，使用的是 `PreToolUse` 事件。G
 
 1. **读取**。HarnessKit 从来源 agent 读取 hook 的事件、matcher 和命令，其他内容（例如超时）都不会带过去。
 2. **转换事件**。在一张以 Claude Code 事件名为键的表中查找该事件。若目标没有对应的事件，安装失败并给出原因，例如「Hook event 'Stop' is not supported by hermes」。
-3. **转换 matcher**。Codex、Copilot、Grok Build 和 Qoder CN 按 Claude Code 的工具名称匹配，matcher 原样写入。hook 安装到 Cursor 或 Gemini CLI，或者来自这两个 agent 时，HarnessKit 会改写其中已知的工具名称：`Bash` 在 Cursor 中改为 `Shell`，在 Gemini CLI 中改为 `run_shell_command`。
+3. **转换 matcher**。Codex、Copilot、Grok Build、Qoder 和 Qoder CN 按 Claude Code 的工具名称匹配，matcher 原样写入。hook 安装到 Cursor 或 Gemini CLI，或者来自这两个 agent 时，HarnessKit 会改写其中已知的工具名称：`Bash` 在 Cursor 中改为 `Shell`，在 Gemini CLI 中改为 `run_shell_command`。
 4. **追加**。在目标的 hook 文件中，把命令添加到转换后的事件下。已有的命令不会重复添加。
 
 表中的几组实际对应关系：
@@ -33,7 +33,7 @@ Claude Code 在调用工具前运行 hook，使用的是 `PreToolUse` 事件。G
 | `Stop` | Devin Desktop | `post_cascade_response` |
 | `Stop` | Hermes | 没有，安装失败 |
 
-HarnessKit 支持 10 个 agent 的 hook：Claude Code、Codex、Gemini CLI、Cursor、Copilot、Devin Desktop、Hermes、Kiro、Grok Build 和 Qoder CN。其中 Codex、Copilot、Kiro、Grok Build 和 Qoder CN 与 Claude Code 共有的事件，使用的就是 Claude Code 的名称。
+HarnessKit 支持 11 个 agent 的 hook：Claude Code、Codex、Gemini CLI、Cursor、Copilot、Devin Desktop、Hermes、Kiro、Grok Build、Qoder 和 Qoder CN。其中 Codex、Copilot、Kiro、Grok Build、Qoder 和 Qoder CN 与 Claude Code 共有的事件，使用的就是 Claude Code 的名称。
 
 Devin Desktop 有 12 个 hook 事件，HarnessKit 有意只映射了其中 2 个。Devin Desktop 把工具调用拆分为读代码、写代码、运行命令和 MCP 调用。若把其中任何一类对应到 `PreToolUse`，都会改变 hook 触发的频率，因此 HarnessKit 不映射这几类。
 
@@ -79,14 +79,14 @@ Devin Desktop 有 12 个 hook 事件，HarnessKit 有意只映射了其中 2 个
 Grok Build 有 `disabled-hooks` 文件，Kiro 的每个 hook 都有 `enabled` 标志，HarnessKit 直接使用这两种机制。在其他 agent 上，禁用会把 hook 从文件中删除，HarnessKit 在自己的数据库中保留一份快照（原样副本），与 [MCP server](/zh/docs/how-it-works/installing-an-mcp-server/#启用和禁用) 的做法相同。
 
 :::tip[为什么这样设计]
-**沿用现有的名称**。HarnessKit 用 Claude Code 的事件名作为通用写法，Codex、Copilot、Kiro、Grok Build 和 Qoder CN 本来就使用这套名称。这样每个 agent 只需要一张表，把自己的名称对应到 Claude Code 的名称。另一种做法是另行定义一套中立的事件名。但那样就多了一套需要学习和编写文档的名称，每个 agent 也仍然需要自己的表。
+**沿用现有的名称**。HarnessKit 用 Claude Code 的事件名作为通用写法，Codex、Copilot、Kiro、Grok Build、Qoder 和 Qoder CN 本来就使用这套名称。这样每个 agent 只需要一张表，把自己的名称对应到 Claude Code 的名称。另一种做法是另行定义一套中立的事件名。但那样就多了一套需要学习和编写文档的名称，每个 agent 也仍然需要自己的表。
 :::
 
 ## 局限
 
 :::caution[局限]
 - **部分 matcher 按原样写入**。包括 `mcp__github__.*` 这类模式、目标 agent 中没有对应名称的工具，以及安装到 Hermes 或 Kiro 的所有 matcher。出现这种情况时 HarnessKit 会给出提示，请到目标的文件中检查 matcher。
-- **prompt hook 只能安装到支持它的 agent**，即 Claude Code、Cursor 和 Qoder CN。安装到其他 agent 会失败。
+- **prompt hook 只能安装到支持它的 agent**，即 Claude Code、Cursor、Qoder 和 Qoder CN。安装到其他 agent 会失败。
 :::
 
 ## 相关源码

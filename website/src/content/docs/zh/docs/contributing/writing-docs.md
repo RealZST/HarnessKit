@@ -64,7 +64,7 @@ sidebar:
 - **语言**。文档页上的组件（例如 `website/src/components/docs/` 里的 agent 信息卡和 MCP 配置表）按页面路径判断语言（`website/src/lib/docs-lang.ts`），因此中文页与英文页的用法完全相同。
 - **样式**。Starlight 的外观定义在 `website/src/styles/starlight.css` 中，基于 `tokens.css` 的配色。
 - **截图**。应用截图存放在 `website/src/assets/screens/`。在 `website/` 下运行 `python3 scripts/clean-window-shot.py`（需要 Pillow），可以从桌面截图中裁出窗口，参数说明见脚本开头的注释。
-- **新增 agent**。App 新增 agent 后，若网站尚未同步，有三个测试会失败。`website/src/data/agents.test.ts` 将 `AGENTS` 与 App 的 `AGENT_ORDER` 对照，其中的 agent 数量检查还会提醒在 `OverviewLive.tsx` 中为概览窗口补充 `MOCK_EXT_COUNTS` 和 `SCATTER`。`website/src/data/agent-card.test.ts` 将 `CLICK_DURATIONS` 和卡片裁切与 App 的 `agent-card.tsx` 对照。`website/src/data/mascot-ink.test.ts` 要求每个吉祥物都有测量好的偏移：在开发服务器运行时执行 `node scripts/measure-mascot-ink.mjs`，并把输出粘贴到 `mascot-ink.ts` 中。
+- **新增 agent**。App 新增 agent 后，若网站尚未同步，会有测试失败。`website/src/data/agents.test.ts` 将 `AGENTS` 与 App 的 `AGENT_ORDER` 对照，`website/src/components/landing/OverviewLive.test.tsx` 要求在 `OverviewLive.tsx` 中为该 agent 补充 `SCATTER`。`website/src/data/agent-card.test.ts` 将 `CLICK_DURATIONS` 和卡片裁切与 App 的 `agent-card.tsx` 对照。`website/src/data/mascot-ink.test.ts` 要求每个吉祥物都有测量好的偏移：在开发服务器运行时执行 `node scripts/measure-mascot-ink.mjs`，并把输出粘贴到 `mascot-ink.ts` 中。
 
 ## 在本地运行网站
 

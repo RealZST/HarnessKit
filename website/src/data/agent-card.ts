@@ -10,7 +10,7 @@ export const CARD_PADDING = { x: 12, y: 10 };
 // How long a click keeps `clicked` on: each mascot's click animation runs to its end before the class goes.
 export const CLICK_DURATIONS: Readonly<Record<string, number>> = {
   claude: 4200, windsurf: 1800, opencode: 4000, antigravity: 800, kiro: 1100, omp: 900, dsh: 1200,
-  grok: 2100, "qoder-cn": 2850, openclaw: 3050, penguin: 1650, pi: 3200,
+  grok: 2100, qoder: 1900, "qoder-cn": 1900, openclaw: 3050, penguin: 1650, pi: 3200,
 };
 export const DEFAULT_CLICK_MS = 600;
 export const clickDuration = (id: string) => CLICK_DURATIONS[id] ?? DEFAULT_CLICK_MS;

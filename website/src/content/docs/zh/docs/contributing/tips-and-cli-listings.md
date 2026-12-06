@@ -47,6 +47,7 @@ sidebar:
 | Oh My Pi | `omp` |
 | DeepSeek Harness | `dsh` |
 | Grok Build | `grok` |
+| Qoder | `qoder` |
 | Qoder CN | `qoder-cn` |
 | OpenClaw | `openclaw` |
 | PenguinHarness | `penguin` |

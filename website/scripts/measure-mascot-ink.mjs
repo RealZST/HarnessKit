@@ -24,11 +24,9 @@ await page.addStyleTag({ content: ".ov-name, .ov-caption, .note, .overview .head
 await page.evaluate(() => document.querySelector(".ov-wall").scrollIntoView({ block: "center" }));
 await new Promise((r) => setTimeout(r, 1500));
 
-const boxes = await page.$$eval(".ov-card [class^='mascot-']", (els) => els.map((m) => {
-  const r = m.getBoundingClientRect();
-  // Named by the App's mascot class; the table is by agent id, and Devin Desktop's id is still windsurf.
-  const mascot = m.className.split(" ")[0].replace("mascot-", "");
-  return { id: mascot === "devin" ? "windsurf" : mascot, x: r.left, y: r.top + window.scrollY, size: r.height };
+const boxes = await page.$$eval(".ov-card", (cards) => cards.map((card) => {
+  const r = card.querySelector("[class^='mascot-']").getBoundingClientRect();
+  return { id: card.dataset.agent, x: r.left, y: r.top + window.scrollY, size: r.height };
 }));
 const offsets = {};
 for (const b of boxes) {
