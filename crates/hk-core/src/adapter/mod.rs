@@ -1073,7 +1073,9 @@ pub fn all_adapters() -> Vec<Box<dyn AgentAdapter>> {
         Box::new(omp::OmpAdapter::new()),
         Box::new(dsh::DshAdapter::new()),
         Box::new(grok::GrokAdapter::new()),
-        Box::new(qoder::QoderAdapter::new()),
+        Box::new(qoder::QoderAdapter::for_edition(
+            qoder::QoderEdition::International,
+        )),
         Box::new(qoder::QoderAdapter::for_edition(qoder::QoderEdition::China)),
         Box::new(openclaw::OpenClawAdapter::new()),
         Box::new(penguin::PenguinAdapter::new()),
@@ -1432,8 +1434,8 @@ mod tests {
             ("omp", ".omp/skills"),
             ("dsh", ".dsh/skills"),
             ("grok", ".grok/skills"),
-            ("qoder", ".agents/skills"), // Universal alias, confirmed in app.asar
-            ("qoder-cn", ".agents/skills"), // Universal standard alias, confirmed in app.asar
+            ("qoder", ".agents/skills"), // Universal standard alias, confirmed in app.asar
+            ("qoder-cn", ".agents/skills"), // same
             ("pi", ".pi/skills"),
             // hermes is global-only — no project skill dir (hermes-agent#4667).
         ]
