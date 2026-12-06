@@ -51,7 +51,7 @@ import { CardGrid, LinkCard } from "@astrojs/starlight/components";
 
 :::caution[局限]
 - **覆盖不均**。有些 agent 的提示很少，甚至一条都没有。若你的 agent 都没有提示，文件中也没有 `general` 提示，**概览**页就不显示提示卡片。各 agent 目前的提示数量，以 [`tips.json`](https://github.com/RealZST/harnesskit-resources/blob/main/tips/tips.json) 为准。
-- **审核指南漏了几个 agent id**。`tips/TIPS_GUIDELINES.md` 没有列出 `qoder-cn`、`openclaw`、`penguin` 和 `pi`。`tips/sources.json` 中也没有它们的来源，因此抓取从不会为它们寻找候选提示。
+- **审核指南漏了几个 agent id**。`tips/TIPS_GUIDELINES.md` 没有列出 `qoder`、`qoder-cn`、`openclaw`、`penguin` 和 `pi`。`tips/sources.json` 中也没有它们的来源，因此抓取从不会为它们寻找候选提示。
 - **已禁用的 agent 也计算在内**。筛选依据的是 HarnessKit 检测到的所有 agent，包括你在**设置**中禁用的 agent。
 - **离线副本可能已过时**。缓存的文件永不过期，因此离线时你看到的是上一次成功下载的提示。
 - **没有内置提示**。若首次下载就失败（因离线或 raw.githubusercontent.com 被屏蔽），则没有缓存，也不会显示提示卡片。

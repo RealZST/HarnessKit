@@ -396,7 +396,7 @@ export const AGENT_REFERENCE: readonly AgentReference[] = [
     },
     nativeDisable: {},
     notes: [
-      "HarnessKit installs project skills into the shared `<project>/.agents/skills/` folder, which it also lists under Codex, Antigravity and Pi. Skills you put in `<project>/.qoder/skills/` yourself aren't listed.",
+      "HarnessKit installs project skills into the shared `<project>/.agents/skills/` folder, which it also lists under Codex, Antigravity, Qoder CN and Pi. Skills you put in `<project>/.qoder/skills/` yourself aren't listed.",
       "HarnessKit doesn't manage Qoder's project-level MCP servers.",
       "`QODER_CONFIG_DIR` moves the user configuration folder; shared `~/.agents/skills/` and project paths stay unchanged.",
       "HarnessKit doesn't read Qoder's own `skills.disabled` list in `settings.json`, so a skill turned off there still shows as on.",
@@ -423,7 +423,7 @@ export const AGENT_REFERENCE: readonly AgentReference[] = [
     },
     nativeDisable: {},
     notes: [
-      "HarnessKit installs project skills into the shared `<project>/.agents/skills/` folder, which it also lists under Codex, Antigravity and Pi. Skills you put in `<project>/.qoder/skills/` yourself aren't listed.",
+      "HarnessKit installs project skills into the shared `<project>/.agents/skills/` folder, which it also lists under Codex, Antigravity, Qoder and Pi. Skills you put in `<project>/.qoder/skills/` yourself aren't listed.",
       "HarnessKit doesn't manage Qoder CN's project-level MCP servers.",
       "`QODERCN_CONFIG_DIR` moves the user configuration folder; shared `~/.agents/skills/` and project paths stay unchanged.",
       "HarnessKit doesn't read Qoder CN's own `skills.disabled` list in `settings.json`, so a skill turned off there still shows as on.",
