@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { AGENT_COUNT, AGENTS, EXTENSION_KINDS } from "./agents";
+import { AGENTS, EXTENSION_KINDS } from "./agents";
 
 function appAgentOrder(): string[] {
   const source = readFileSync(new URL("../../../src/lib/types.ts", import.meta.url), "utf8");
@@ -16,9 +16,6 @@ describe("agents data", () => {
   });
   it("every agent supports skills", () => {
     for (const a of AGENTS) expect(a.supports).toContain("skill");
-  });
-  it("has the agent count the landing's drawings are set up for", () => {
-    expect(AGENT_COUNT, "the Overview window needs a SCATTER start for the new agent (OverviewLive.tsx)").toBe(18);
   });
   it("supports only uses known kinds", () => {
     for (const a of AGENTS) for (const k of a.supports) expect(EXTENSION_KINDS).toContain(k);

@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { AGENTS } from "./agents";
+import { WALL_AGENTS } from "./agents";
 import { MASCOT_INK_OFFSET, centerInk } from "./mascot-ink";
 
 describe("mascot ink offsets", () => {
-  it("has a measured offset for every agent, and none for an agent that's gone", () => {
-    expect(Object.keys(MASCOT_INK_OFFSET).sort()).toEqual(AGENTS.map((a) => a.id).sort());
+  it("has a measured offset for every agent on the landing, and none for an agent that's gone", () => {
+    expect(Object.keys(MASCOT_INK_OFFSET).sort()).toEqual(WALL_AGENTS.map((a) => a.id).sort());
   });
 
   it("moves a mascot drawn high down by its offset times its size", () => {

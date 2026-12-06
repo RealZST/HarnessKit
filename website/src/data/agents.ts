@@ -28,6 +28,8 @@ export const AGENTS: readonly Agent[] = [
 ];
 
 export const AGENT_COUNT = AGENTS.length;
+// The landing's agent wall shows one card per mark, and the two Qoder editions share theirs.
+export const WALL_AGENTS: readonly Agent[] = AGENTS.filter((a) => a.id !== "qoder-cn");
 export const AUDIT_RULE_COUNT = 20; // crates/hk-core/src/auditor/rules.rs all_rules()
 export const REPO = "RealZST/HarnessKit";
 export const INSTALL_SH = "curl -fsSL https://raw.githubusercontent.com/RealZST/HarnessKit/main/install.sh | sh";

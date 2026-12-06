@@ -16,7 +16,7 @@ import { OpenClawMascot } from "./openclaw-mascot";
 import { OpencodeMascot } from "./opencode-mascot";
 import { PenguinMascot } from "./penguin-mascot";
 import { PiMascot } from "./pi-mascot";
-import { QoderMascot } from "./qoder-mascot";
+import { QoderCnMascot, QoderMascot } from "./qoder-mascot";
 
 interface AgentMascotProps {
   name: string;
@@ -28,11 +28,7 @@ interface AgentMascotProps {
 const MASCOT_MAP: Record<
   string,
   {
-    component: React.ComponentType<{
-      size: number;
-      animated?: boolean;
-      clicked?: boolean;
-    }>;
+    component: React.ComponentType<{ size: number; clicked?: boolean }>;
     className: string;
     scale: number;
     offsetY?: number;
@@ -100,13 +96,11 @@ const MASCOT_MAP: Record<
     component: QoderMascot,
     className: "mascot-qoder",
     scale: 0.9,
-    passClicked: true,
   },
   "qoder-cn": {
-    component: QoderMascot,
+    component: QoderCnMascot,
     className: "mascot-qoder",
     scale: 0.9,
-    passClicked: true,
   },
   openclaw: {
     component: OpenClawMascot,
@@ -162,7 +156,6 @@ export function AgentMascot({
       >
         <Comp
           size={renderSize}
-          animated={animated}
           clicked={entry?.passClicked ? clicked : undefined}
         />
       </div>

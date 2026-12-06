@@ -1929,38 +1929,78 @@
 }
 
 /* === Qoder / Qoder CN === */
-/* Each pen reveals the original filled mark along its centre line. One
-   shared clock keeps the lift between strokes visible, with no hover loop.
-   Leaving hover cancels the drawing and restores the complete mark, unless
-   a click replay is still active. */
+/* Hover: the mark hangs from its top point and swings like a tag. The pivot
+   is on the svg rather than the wrapper so it follows the glyph, not the
+   card slot. */
+.mascot-qoder svg {
+  transform-origin: 47% 1%;
+}
+/* One eased leg between the two extremes, alternated: the swing slows only
+   at the ends and passes centre at full speed both ways. A keyframe at 0deg
+   would ease to a halt there on one of the two legs. The negative delay
+   starts at mid-leg, so hover picks the tag up at rest angle, already moving. */
+.mascot-qoder.is-animated svg,
+.mascot-qoder.is-clicked svg {
+  animation: qoder-swing 0.9s ease-in-out -0.45s infinite alternate;
+}
+
+/* The swing angle scales with --qoder-swing, a registered number so it can
+   transition. A click drops it to 0: the tag eases upright and hangs still
+   while the mark is drawn, then picks the swing back up if still hovered.
+   Without @property support the value just switches. */
+@property --qoder-swing {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+.mascot-qoder svg {
+  transition: --qoder-swing 0.35s ease-out;
+}
+.mascot-qoder.is-animated svg {
+  --qoder-swing: 11;
+}
+.mascot-qoder.is-clicked svg {
+  --qoder-swing: 0;
+}
+
+/* Click: the mark is written again. Three pens reveal the filled mark along
+   its centre line, one after another, once the tag hangs still. A pen stays
+   hidden until its turn, because a round cap shows as a dot even on an
+   undrawn stroke. The last pen ends at 1.85s. */
 .mascot-qoder .qoder-pen {
   stroke-dasharray: 100 100;
-  stroke-dashoffset: 0;
 }
-.mascot-qoder:is(.is-animated, .is-clicked) .qoder-writing .qoder-pen {
-  animation: qoder-write 1.5s linear both;
+.mascot-qoder.is-clicked .qoder-pen {
+  animation: qoder-write var(--qoder-draw) linear var(--qoder-wait) both;
 }
 .mascot-qoder .qoder-pen-1 {
-  --qoder-start: 0;
-  --qoder-middle: 0;
-  --qoder-end: 0;
+  --qoder-draw: 0.57s;
+  --qoder-wait: 0.35s;
 }
 .mascot-qoder .qoder-pen-2 {
-  --qoder-start: 100;
-  --qoder-middle: 0;
-  --qoder-end: 0;
+  --qoder-draw: 0.21s;
+  --qoder-wait: 0.98s;
 }
 .mascot-qoder .qoder-pen-3 {
-  --qoder-start: 100;
-  --qoder-middle: 100;
-  --qoder-end: 0;
+  --qoder-draw: 0.6s;
+  --qoder-wait: 1.25s;
+}
+
+@keyframes qoder-swing {
+  from {
+    transform: rotate(calc(var(--qoder-swing) * -1deg));
+  }
+  to {
+    transform: rotate(calc(var(--qoder-swing) * 1deg));
+  }
 }
 @keyframes qoder-write {
-  0% { stroke-dashoffset: 100; }
-  38%, 42% { stroke-dashoffset: var(--qoder-start); }
-  56%, 60% { stroke-dashoffset: var(--qoder-middle); }
-  100% { stroke-dashoffset: var(--qoder-end); }
+  from {
+    stroke-dashoffset: 100;
+    visibility: hidden;
+  }
 }
+
 /* === OpenClaw === */
 /* Distances are viewBox units (24 across): 1 unit is about 1.7 px on a card. */
 .mascot-openclaw .oc-lob {
@@ -2567,11 +2607,6 @@
 
 /* === Reduced Motion === */
 @media (prefers-reduced-motion: reduce) {
-  .mascot-qoder .qoder-pen {
-    animation: none !important;
-    stroke-dashoffset: 0;
-  }
-
   /* The bare `.is-animated` selectors below are not redundant with the `*`
      ones: `*` only matches descendants, so a mascot that animates its own
      wrapper needs to name itself. claude-jump, omp-float and dsh-breach are

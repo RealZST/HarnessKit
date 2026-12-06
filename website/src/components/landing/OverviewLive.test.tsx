@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AGENTS, AGENT_COUNT } from "../../data/agents";
+import { WALL_AGENTS } from "../../data/agents";
 import { cardName, clickDuration } from "../../data/agent-card";
 import { en } from "../../data/copy/en";
 import OverviewLive, { SCATTER } from "./OverviewLive";
@@ -10,8 +10,8 @@ const t = en.overview;
 // The card in view: the one lit, its mascot playing. "" when none is.
 const shownCard = (container: HTMLElement) => container.querySelector(".ov-card.on")?.textContent ?? "";
 // A card's name is its visible text: the App's label.
-const nameOf = (a: (typeof AGENTS)[number]) => cardName(a);
-const card = (fullName: string) => screen.getByRole("button", { name: nameOf(AGENTS.find((a) => a.name === fullName)!) });
+const nameOf = (a: (typeof WALL_AGENTS)[number]) => cardName(a);
+const card = (fullName: string) => screen.getByRole("button", { name: nameOf(WALL_AGENTS.find((a) => a.name === fullName)!) });
 const mascotOf = (name: string) => card(name).querySelector("[class^='mascot-']")!;
 
 describe("OverviewLive", () => {
@@ -21,17 +21,17 @@ describe("OverviewLive", () => {
   });
 
   it("has a scatter start for every agent", () => {
-    const ids = AGENTS.map((a) => a.id);
+    const ids = WALL_AGENTS.map((a) => a.id);
     expect(ids.filter((id) => !(id in SCATTER))).toEqual([]);
   });
 
-  it("renders one card per agent in AGENTS order, named by its visible text, in a labelled list", () => {
+  it("renders one card per agent in WALL_AGENTS order, named by its visible text, in a labelled list", () => {
     render(<OverviewLive t={t} />);
     const buttons = screen.getAllByRole("button");
-    expect(buttons).toHaveLength(AGENT_COUNT);
+    expect(buttons).toHaveLength(WALL_AGENTS.length);
     // No aria-label: the name is what the card shows (WCAG 2.5.3, label in name).
     expect(buttons.filter((b) => b.hasAttribute("aria-label"))).toEqual([]);
-    expect(buttons.map((b) => b.textContent)).toEqual(AGENTS.map(nameOf));
+    expect(buttons.map((b) => b.textContent)).toEqual(WALL_AGENTS.map(nameOf));
     expect(screen.getByRole("list", { name: t.listLabel })).toBeInTheDocument();
   });
 
@@ -84,43 +84,43 @@ describe("OverviewLive", () => {
   it("follows keyboard focus, and Escape stops the card but keeps focus", async () => {
     const { container } = render(<OverviewLive t={t} />);
     await userEvent.tab();
-    expect(card(AGENTS[0].name)).toHaveFocus();
-    expect(shownCard(container)).toBe(AGENTS[0].name);
-    expect(mascotOf(AGENTS[0].name)).toHaveClass("is-animated");
+    expect(card(WALL_AGENTS[0].name)).toHaveFocus();
+    expect(shownCard(container)).toBe(WALL_AGENTS[0].name);
+    expect(mascotOf(WALL_AGENTS[0].name)).toHaveClass("is-animated");
     await userEvent.keyboard("{Escape}");
     expect(shownCard(container)).toBe("");
-    expect(card(AGENTS[0].name)).toHaveFocus();
+    expect(card(WALL_AGENTS[0].name)).toHaveFocus();
   });
 
   it("is one Tab stop: the arrow keys, Home and End move between the cards and play the one in focus", async () => {
     render(<><OverviewLive t={t} /><a href="/next">next</a></>);
-    expect(screen.getAllByRole("button").filter((b) => b.tabIndex === 0)).toEqual([card(AGENTS[0].name)]);
+    expect(screen.getAllByRole("button").filter((b) => b.tabIndex === 0)).toEqual([card(WALL_AGENTS[0].name)]);
     await userEvent.tab();
     await userEvent.keyboard("{ArrowRight}");
-    expect(card(AGENTS[1].name)).toHaveFocus();
-    expect(mascotOf(AGENTS[1].name)).toHaveClass("is-animated");
-    expect(mascotOf(AGENTS[0].name)).not.toHaveClass("is-animated");
+    expect(card(WALL_AGENTS[1].name)).toHaveFocus();
+    expect(mascotOf(WALL_AGENTS[1].name)).toHaveClass("is-animated");
+    expect(mascotOf(WALL_AGENTS[0].name)).not.toHaveClass("is-animated");
     await userEvent.keyboard("{End}");
-    expect(card(AGENTS[AGENT_COUNT - 1].name)).toHaveFocus();
+    expect(card(WALL_AGENTS[WALL_AGENTS.length - 1].name)).toHaveFocus();
     await userEvent.keyboard("{ArrowRight}");
-    expect(card(AGENTS[AGENT_COUNT - 1].name)).toHaveFocus();
+    expect(card(WALL_AGENTS[WALL_AGENTS.length - 1].name)).toHaveFocus();
     await userEvent.keyboard("{Home}{ArrowLeft}");
-    expect(card(AGENTS[0].name)).toHaveFocus();
+    expect(card(WALL_AGENTS[0].name)).toHaveFocus();
     // Tab leaves the grid, and Shift+Tab comes back to the card last in focus.
     await userEvent.keyboard("{ArrowRight}{ArrowRight}");
     await userEvent.tab();
     expect(screen.getByRole("link", { name: "next" })).toHaveFocus();
     await userEvent.tab({ shift: true });
-    expect(card(AGENTS[2].name)).toHaveFocus();
+    expect(card(WALL_AGENTS[2].name)).toHaveFocus();
   });
 
   it("moves Up and Down to the nearest card in the row above or below", async () => {
-    // Three cards a row, 100px apart, with any incomplete last row centred. The second card is
-    // lifted 2px, as the card in view is.
+    // Cards 100px apart: two rows of three, then a centred row of two, then rows of three again. The second card
+    // is lifted 2px, as the card in view is.
     const place = (i: number) => {
-      const row = Math.floor(i / 3);
-      const inRow = Math.min(3, AGENT_COUNT - row * 3);
-      const left = (300 - inRow * 100) / 2 + (i % 3) * 100;
+      const [row, left] = i < 6 ? [Math.floor(i / 3), (i % 3) * 100]
+        : i < 8 ? [2, 50 + (i - 6) * 100]
+        : [3 + Math.floor((i - 8) / 3), ((i - 8) % 3) * 100];
       const top = row * 100 - (i === 1 ? 2 : 0);
       return { top, left, width: 90, height: 90, right: left + 90, bottom: top + 90, x: left, y: top, toJSON() {} } as DOMRect;
     };
@@ -132,9 +132,9 @@ describe("OverviewLive", () => {
     expect(buttons[4]).toHaveFocus();
     await userEvent.keyboard("{ArrowUp}{ArrowUp}");
     expect(buttons[1]).toHaveFocus();
-    // Moving up from the last card and back down reaches its nearest column.
-    await userEvent.keyboard("{End}{ArrowUp}{ArrowDown}");
-    expect(buttons[AGENT_COUNT - 1]).toHaveFocus();
+    // From the end of a full row into the two-card row: the nearer of the two.
+    await userEvent.keyboard("{ArrowRight}{ArrowDown}{ArrowDown}");
+    expect(buttons[7]).toHaveFocus();
   });
 
   it("while the keys drive the cards, shows the focused one over a resting pointer's, until the pointer moves", async () => {
@@ -144,7 +144,7 @@ describe("OverviewLive", () => {
     await userEvent.tab();
     await userEvent.keyboard("{ArrowRight}");
     expect(list).toHaveAttribute("data-keys");
-    expect(shownCard(container)).toBe(AGENTS[1].name);
+    expect(shownCard(container)).toBe(WALL_AGENTS[1].name);
     expect(card("Pi")).not.toHaveClass("on");
     // A still pointer's event (a scroll under it) changes nothing; a move hands the cards back to it.
     fireEvent.pointerMove(card("Pi"), { movementX: 0, movementY: 0 });
@@ -166,7 +166,7 @@ describe("OverviewLive", () => {
   it("stops the card when focus leaves the list", async () => {
     const { container } = render(<><OverviewLive t={t} /><a href="/next">next</a></>);
     await userEvent.tab();
-    expect(shownCard(container)).toBe(AGENTS[0].name);
+    expect(shownCard(container)).toBe(WALL_AGENTS[0].name);
     act(() => screen.getByRole("link", { name: "next" }).focus());
     expect(shownCard(container)).toBe("");
   });
