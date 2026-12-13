@@ -3,6 +3,19 @@ use crate::models::{AuditFinding, ExtensionKind, Severity, SourceOrigin};
 use regex::Regex;
 use std::sync::LazyLock;
 
+/// Manifest folders a plugin ships, plus `plugin.json` directly in the folder.
+const PLUGIN_MANIFESTS: [&str; 5] = [
+    "plugin.json",
+    ".claude-plugin",
+    ".codex-plugin",
+    ".cursor-plugin",
+    ".plugin",
+];
+
+fn has_plugin_manifest(dir: &std::path::Path) -> bool {
+    PLUGIN_MANIFESTS.iter().any(|m| dir.join(m).exists())
+}
+
 pub struct PluginSourceTrust;
 
 impl AuditRule for PluginSourceTrust {
@@ -20,15 +33,17 @@ impl AuditRule for PluginSourceTrust {
             return findings;
         }
 
-        let has_manifest = if !input.file_path.is_empty() {
+        // The Claude adapter points at the plugin folder, whose children are
+        // version folders holding the manifest, so look one level down too.
+        let has_manifest = !input.file_path.is_empty() && {
             let path = std::path::Path::new(&input.file_path);
-            path.join("plugin.json").exists()
-                || path.join("package.json").exists()
-                || path.join(".cursor-plugin").exists()
-                || path.join(".codex-plugin").exists()
-                || path.join(".claude-plugin").exists()
-        } else {
-            false
+            path.join("package.json").exists()
+                || has_plugin_manifest(path)
+                || std::fs::read_dir(path).is_ok_and(|entries| {
+                    entries
+                        .flatten()
+                        .any(|e| e.path().is_dir() && has_plugin_manifest(&e.path()))
+                })
         };
 
         if !has_manifest && !input.file_path.is_empty() {
@@ -128,6 +143,24 @@ mod tests {
         assert_eq!(manifest_findings(tmp.path()).len(), 1);
         std::fs::create_dir(tmp.path().join(".claude-plugin")).unwrap();
         assert!(manifest_findings(tmp.path()).is_empty());
+    }
+
+    #[test]
+    fn test_plugin_manifest_found_in_version_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let version = tmp.path().join("1.0.0");
+        std::fs::create_dir_all(version.join(".claude-plugin")).unwrap();
+        std::fs::write(version.join(".claude-plugin/plugin.json"), "{}").unwrap();
+        assert!(manifest_findings(tmp.path()).is_empty());
+    }
+
+    #[test]
+    fn test_plugin_package_json_in_subfolder_is_not_a_manifest() {
+        let tmp = tempfile::tempdir().unwrap();
+        let server = tmp.path().join("server");
+        std::fs::create_dir_all(&server).unwrap();
+        std::fs::write(server.join("package.json"), "{}").unwrap();
+        assert_eq!(manifest_findings(tmp.path()).len(), 1);
     }
 
     #[test]
