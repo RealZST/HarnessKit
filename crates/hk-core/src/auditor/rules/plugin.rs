@@ -26,6 +26,7 @@ impl AuditRule for PluginSourceTrust {
                 || path.join("package.json").exists()
                 || path.join(".cursor-plugin").exists()
                 || path.join(".codex-plugin").exists()
+                || path.join(".claude-plugin").exists()
         } else {
             false
         };
@@ -112,6 +113,22 @@ mod tests {
     use crate::models::{ExtensionKind, Severity};
 
     use crate::auditor::rules::test_support::skill_input;
+
+    fn manifest_findings(dir: &std::path::Path) -> Vec<AuditFinding> {
+        let mut input = skill_input("");
+        input.kind = ExtensionKind::Plugin;
+        input.source.url = Some("https://github.com/o/r".into());
+        input.file_path = dir.to_string_lossy().into_owned();
+        PluginSourceTrust.check(&input)
+    }
+
+    #[test]
+    fn test_plugin_claude_plugin_manifest_accepted() {
+        let tmp = tempfile::tempdir().unwrap();
+        assert_eq!(manifest_findings(tmp.path()).len(), 1);
+        std::fs::create_dir(tmp.path().join(".claude-plugin")).unwrap();
+        assert!(manifest_findings(tmp.path()).is_empty());
+    }
 
     #[test]
     fn test_plugin_lifecycle_script_with_network_medium() {
