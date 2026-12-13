@@ -1432,6 +1432,10 @@ mod tests {
 
         toggle_extension_with_adapters(&store, &adapters, &ext_id, false).unwrap();
         assert_eq!(entry()["enabled"].as_bool(), Some(false));
+        // A rescan reports the on-disk disabled state instead of "enabled".
+        let rescanned =
+            crate::scanner::scan_mcp_servers(&CodexAdapter::with_home(dir.path().to_path_buf()));
+        assert!(!rescanned[0].enabled);
         assert_eq!(entry()["env"]["TOKEN"].as_str(), Some("secret"));
         assert!(store.get_disabled_config(&ext_id).unwrap().is_none());
 
