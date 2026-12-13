@@ -80,7 +80,7 @@ skill、MCP server、hook 和 CLI 都可以安装到另一个 agent。安装 CLI
 磁盘上的改动取决于扩展类型：
 
 - **skill**。`SKILL.md` 重命名为 `SKILL.md.disabled`；单文件 skill 则由 `<name>.md` 重命名为 `<name>.md.disabled`。Hermes 例外：HarnessKit 将该 skill 加入 `~/.hermes/config.yaml` 的 `skills.disabled`，不改动文件本身。
-- **MCP server**。Hermes、OpenClaw、Kiro、Oh My Pi、Pi、Grok Build 和 DeepSeek Harness 有原生开关，HarnessKit 直接修改该开关。在其他 agent 上，HarnessKit 从配置文件中删除该条目，并在自己的数据库中保存一份快照，重新启用时再写回。快照保留该条目的原样，包括其中的密钥。
+- **MCP server**。Codex、Hermes、OpenClaw、Kiro、Oh My Pi、Pi、Grok Build 和 DeepSeek Harness 有原生开关，HarnessKit 直接修改该开关。在其他 agent 上，HarnessKit 从配置文件中删除该条目，并在自己的数据库中保存一份快照，重新启用时再写回。快照保留该条目的原样，包括其中的密钥。
 - **hook**。Grok Build 和 Kiro 有原生开关。其他 agent 与 MCP server 相同，采用快照方式。
 - **plugin**。Claude Code、Codex、Gemini CLI、Hermes、Grok Build、DeepSeek Harness，以及 Copilot 的 VS Code plugin，使用各自的 plugin 设置。在其他 agent 上，HarnessKit 将 plugin 的 `plugin.json` 清单文件（或 plugin 文件本身）重命名，在末尾加上 `.disabled`。
 - **CLI**。HarnessKit 将 CLI 的状态记录在自己的数据库中，随附的 skill 和 MCP server 也会一并切换。

@@ -114,7 +114,7 @@ export const AGENT_REFERENCE: readonly AgentReference[] = [
       nativeFormat: "Claude Code JSON",
       eventNames: "Claude Code",
     },
-    nativeDisable: {},
+    nativeDisable: { mcp: "Sets `enabled = false` on the server." },
     notes: [
       "Codex is the one agent whose global skills go into the shared `~/.agents/skills/` folder.",
       "If `config.toml` sets `project_doc_fallback_filenames`, HarnessKit looks for those file names in place of the four rules names above.",
