@@ -673,6 +673,15 @@ fn plugin_file_extension(path: &std::path::Path) -> Option<String> {
 /// Max folder depth walked below a plugin root (version folder, `src/`, ...).
 const PLUGIN_SCAN_MAX_DEPTH: usize = 6;
 
+/// Parses folder names like `1.9.0` or `v2.1` into comparable numbers.
+fn parse_version_dir(name: &str) -> Option<Vec<u64>> {
+    name.strip_prefix('v')
+        .unwrap_or(name)
+        .split('.')
+        .map(|p| p.parse().ok())
+        .collect()
+}
+
 fn collect_plugin_files(
     dir: &std::path::Path,
     allowed_extensions: &[&str],
@@ -682,7 +691,19 @@ fn collect_plugin_files(
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
-    for entry in entries.flatten() {
+    let entries: Vec<_> = entries.flatten().collect();
+    // A Claude plugin folder keeps every cached version side by side; only the
+    // newest is live, so older ones would double-count findings.
+    let newest = if depth == 0 {
+        entries
+            .iter()
+            .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+            .filter_map(|e| parse_version_dir(&e.file_name().to_string_lossy()))
+            .max()
+    } else {
+        None
+    };
+    for entry in entries {
         let file = entry.path();
         // file_type() does not follow symlinks, so links cannot loop or escape.
         let Ok(kind) = entry.file_type() else {
@@ -694,7 +715,10 @@ fn collect_plugin_files(
                 file.file_name().and_then(|n| n.to_str()),
                 Some("node_modules" | ".git")
             );
-            if depth < PLUGIN_SCAN_MAX_DEPTH && !skip {
+            let stale = depth == 0
+                && parse_version_dir(&entry.file_name().to_string_lossy())
+                    .is_some_and(|v| Some(v) != newest);
+            if depth < PLUGIN_SCAN_MAX_DEPTH && !skip && !stale {
                 collect_plugin_files(&file, allowed_extensions, depth + 1, files);
             }
         } else if kind.is_file()
@@ -2246,6 +2270,19 @@ mod tests {
         let content = read_plugin_content(&tmp.path().to_string_lossy());
         assert!(content.contains("own()"));
         assert!(!content.contains("vendored()"));
+    }
+
+    #[test]
+    fn test_read_plugin_content_reads_only_newest_version_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        for (version, code) in [("1.9.0", "old()"), ("1.10.0", "new()")] {
+            let dir = tmp.path().join(version);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("index.js"), code).unwrap();
+        }
+        let content = read_plugin_content(&tmp.path().to_string_lossy());
+        assert!(content.contains("new()"));
+        assert!(!content.contains("old()"));
     }
 
     #[test]
