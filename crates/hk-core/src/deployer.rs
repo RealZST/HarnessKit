@@ -495,6 +495,16 @@ fn upsert_mcp_server_toml(
             .ok_or_else(|| HkError::ConfigCorrupted("MCP server entry is not a table".into()))?
             .insert("_hk_name".into(), toml::Value::String(name.to_string()));
     }
+    // Reinstalling or updating must not silently re-enable a server the user
+    // switched off (Codex's `enabled = false`); an explicit `enabled` wins.
+    if let Some(disabled) = mcp_servers
+        .get(&safe_name)
+        .and_then(|v| v.get("enabled"))
+        .filter(|v| v.as_bool() == Some(false))
+        && let Some(table) = server_val.as_table_mut()
+    {
+        table.entry("enabled").or_insert_with(|| disabled.clone());
+    }
     mcp_servers.insert(safe_name, server_val);
 
     // Write back atomically
@@ -5395,6 +5405,24 @@ mod tests {
             doc["mcp_servers"]["my-srv"]["env"]["TOKEN"].as_str(),
             Some("secret")
         );
+    }
+
+    #[test]
+    fn test_upsert_mcp_server_toml_keeps_enabled_false() {
+        let tmp = tempfile::tempdir().unwrap();
+        let cfg = tmp.path().join("config.toml");
+        std::fs::write(
+            &cfg,
+            "[mcp_servers.a]\ncommand = \"old\"\nenabled = false\n\n[mcp_servers.b]\ncommand = \"b\"\n",
+        )
+        .unwrap();
+        let entry: toml::Value = "command = \"new\"".parse().unwrap();
+        upsert_mcp_server_toml(&cfg, "a", entry.clone()).unwrap();
+        upsert_mcp_server_toml(&cfg, "b", entry).unwrap();
+        let doc: toml::Table = std::fs::read_to_string(&cfg).unwrap().parse().unwrap();
+        assert_eq!(doc["mcp_servers"]["a"]["command"].as_str(), Some("new"));
+        assert_eq!(doc["mcp_servers"]["a"]["enabled"].as_bool(), Some(false));
+        assert!(doc["mcp_servers"]["b"].get("enabled").is_none());
     }
 
     #[test]
