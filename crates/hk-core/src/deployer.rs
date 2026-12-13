@@ -2667,6 +2667,42 @@ pub fn set_plugin_enabled(
     })
 }
 
+/// Codex MCP toggle: set `enabled` on `[mcp_servers.<name>]` in place, keeping
+/// every other key (`env`, `http_headers`, ...) so nothing is lost while the
+/// server is off. Codex's own off switch; read back by `read_mcp_servers`.
+/// Docs: https://developers.openai.com/codex/mcp
+pub fn set_codex_mcp_enabled(
+    config_path: &Path,
+    server_name: &str,
+    enabled: bool,
+) -> Result<(), HkError> {
+    if !config_path.exists() {
+        return Err(HkError::NotFound(format!(
+            "Codex config not found: {}",
+            config_path.display()
+        )));
+    }
+    let safe = sanitize_mcp_name(server_name);
+    modify_toml_table(config_path, |doc| {
+        let entry = doc
+            .get_mut("mcp_servers")
+            .and_then(|v| v.as_table_mut())
+            .and_then(|servers| {
+                let key = if servers.contains_key(server_name) {
+                    server_name
+                } else {
+                    safe.as_str()
+                };
+                servers.get_mut(key).and_then(|v| v.as_table_mut())
+            })
+            .ok_or_else(|| {
+                HkError::NotFound(format!("MCP server '{server_name}' not found in config"))
+            })?;
+        entry.insert("enabled".into(), toml::Value::Boolean(enabled));
+        Ok(())
+    })
+}
+
 /// Set [plugins."plugin_key"] enabled = true/false in Codex config.toml.
 /// Uses file locking to prevent concurrent read-modify-write races.
 pub fn set_codex_plugin_enabled(
@@ -5326,6 +5362,49 @@ mod tests {
         let cfg = tmp.path().join("config.yaml");
         std::fs::write(&cfg, "mcp_servers:\n  time:\n    command: uvx\n").unwrap();
         assert!(set_hermes_mcp_enabled(&cfg, "ghost", false).is_err());
+    }
+
+    #[test]
+    fn test_set_codex_mcp_enabled_keeps_env_and_other_servers() {
+        let tmp = tempfile::tempdir().unwrap();
+        let cfg = tmp.path().join("config.toml");
+        std::fs::write(
+            &cfg,
+            "model = \"gpt-5\"\n\n[mcp_servers.my-srv]\ncommand = \"npx\"\nargs = [\"-y\", \"srv\"]\n\n\
+             [mcp_servers.my-srv.env]\nTOKEN = \"secret\"\n\n[mcp_servers.other]\ncommand = \"x\"\n",
+        )
+        .unwrap();
+
+        // Original name `my srv` resolves to the sanitized key `my-srv`.
+        set_codex_mcp_enabled(&cfg, "my srv", false).unwrap();
+        let doc: toml::Table = std::fs::read_to_string(&cfg).unwrap().parse().unwrap();
+        let srv = doc["mcp_servers"]["my-srv"].as_table().unwrap();
+        assert_eq!(srv["enabled"].as_bool(), Some(false));
+        assert_eq!(srv["env"]["TOKEN"].as_str(), Some("secret"));
+        assert_eq!(srv["command"].as_str(), Some("npx"));
+        assert!(doc["mcp_servers"]["other"].get("enabled").is_none());
+        assert_eq!(doc["model"].as_str(), Some("gpt-5"));
+
+        set_codex_mcp_enabled(&cfg, "my srv", true).unwrap();
+        let doc: toml::Table = std::fs::read_to_string(&cfg).unwrap().parse().unwrap();
+        assert_eq!(
+            doc["mcp_servers"]["my-srv"]["enabled"].as_bool(),
+            Some(true)
+        );
+        assert_eq!(
+            doc["mcp_servers"]["my-srv"]["env"]["TOKEN"].as_str(),
+            Some("secret")
+        );
+    }
+
+    #[test]
+    fn test_set_codex_mcp_enabled_missing_server_or_file_errors() {
+        let tmp = tempfile::tempdir().unwrap();
+        let cfg = tmp.path().join("config.toml");
+        assert!(set_codex_mcp_enabled(&cfg, "a", false).is_err());
+        assert!(!cfg.exists(), "must not create the config file");
+        std::fs::write(&cfg, "[mcp_servers.a]\ncommand = \"x\"\n").unwrap();
+        assert!(set_codex_mcp_enabled(&cfg, "ghost", false).is_err());
     }
 
     #[test]
