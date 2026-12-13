@@ -268,6 +268,10 @@ fn toggle_mcp(
                 // Per-server `enabled` field flipped in place in openclaw.json
                 // (JSON5 CST edit keeps comments and all other keys).
                 deployer::set_openclaw_mcp_enabled(&config_path, &ext.name, enabled)?;
+            } else if a.name() == "codex" {
+                // `enabled = false` on the `[mcp_servers.<name>]` table; env and
+                // the rest of the entry stay in config.toml.
+                deployer::set_codex_mcp_enabled(&config_path, &ext.name, enabled)?;
             } else if a.name() == "grok" {
                 // Personal disable writes user `disabled_mcp_servers` only.
                 // Enable also unsticks a sticky project `enabled = false`.
@@ -1400,6 +1404,41 @@ pub(crate) fn copy_dir_contents(src: &Path, dst: &Path) -> Result<(), HkError> {
 mod tests {
     use super::*;
     use tempfile::TempDir;
+
+    #[test]
+    fn test_codex_mcp_toggle_keeps_entry_and_env() {
+        use crate::adapter::AgentAdapter;
+        use crate::adapter::codex::CodexAdapter;
+
+        let dir = TempDir::new().unwrap();
+        let store = crate::store::Store::open(&dir.path().join("test.db")).unwrap();
+        let cfg = dir.path().join(".codex/config.toml");
+        std::fs::create_dir_all(cfg.parent().unwrap()).unwrap();
+        std::fs::write(
+            &cfg,
+            "[mcp_servers.github]\ncommand = \"npx\"\n\n[mcp_servers.github.env]\nTOKEN = \"secret\"\n",
+        )
+        .unwrap();
+
+        let adapter = CodexAdapter::with_home(dir.path().to_path_buf());
+        let exts = crate::scanner::scan_mcp_servers(&adapter);
+        store.sync_extensions(&exts).unwrap();
+        let ext_id = store.list_extensions(None, None).unwrap()[0].id.clone();
+        let adapters: Vec<Box<dyn AgentAdapter>> = vec![Box::new(adapter)];
+        let entry = || {
+            let doc: toml::Table = std::fs::read_to_string(&cfg).unwrap().parse().unwrap();
+            doc["mcp_servers"]["github"].as_table().unwrap().clone()
+        };
+
+        toggle_extension_with_adapters(&store, &adapters, &ext_id, false).unwrap();
+        assert_eq!(entry()["enabled"].as_bool(), Some(false));
+        assert_eq!(entry()["env"]["TOKEN"].as_str(), Some("secret"));
+        assert!(store.get_disabled_config(&ext_id).unwrap().is_none());
+
+        toggle_extension_with_adapters(&store, &adapters, &ext_id, true).unwrap();
+        assert_eq!(entry()["enabled"].as_bool(), Some(true));
+        assert_eq!(entry()["env"]["TOKEN"].as_str(), Some("secret"));
+    }
 
     #[test]
     fn test_toggle_extension() {

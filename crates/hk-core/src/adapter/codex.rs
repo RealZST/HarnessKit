@@ -282,6 +282,12 @@ impl AgentAdapter for CodexAdapter {
             .collect()
     }
 
+    fn supports_native_mcp_toggle(&self) -> bool {
+        // `enabled = false` in `[mcp_servers.<name>]`, flipped in place by
+        // deployer::set_codex_mcp_enabled so `env` etc. stay in config.toml.
+        true
+    }
+
     fn remote_mcp_schema(&self) -> RemoteMcpSchema {
         RemoteMcpSchema::Toml
     }
