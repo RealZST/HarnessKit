@@ -689,7 +689,12 @@ fn collect_plugin_files(
             continue;
         };
         if kind.is_dir() {
-            if depth < PLUGIN_SCAN_MAX_DEPTH {
+            // Vendored dependencies and VCS data would eat the read budget.
+            let skip = matches!(
+                file.file_name().and_then(|n| n.to_str()),
+                Some("node_modules" | ".git")
+            );
+            if depth < PLUGIN_SCAN_MAX_DEPTH && !skip {
                 collect_plugin_files(&file, allowed_extensions, depth + 1, files);
             }
         } else if kind.is_file()
@@ -2229,6 +2234,18 @@ mod tests {
         std::fs::write(tmp.path().join("b_small.js"), "small()").unwrap();
         let content = read_plugin_content(&tmp.path().to_string_lossy());
         assert!(content.contains("small()"));
+    }
+
+    #[test]
+    fn test_read_plugin_content_skips_vendored_dirs() {
+        let tmp = tempfile::tempdir().unwrap();
+        let vendored = tmp.path().join("node_modules").join("dep");
+        std::fs::create_dir_all(&vendored).unwrap();
+        std::fs::write(vendored.join("index.js"), "vendored()").unwrap();
+        std::fs::write(tmp.path().join("main.js"), "own()").unwrap();
+        let content = read_plugin_content(&tmp.path().to_string_lossy());
+        assert!(content.contains("own()"));
+        assert!(!content.contains("vendored()"));
     }
 
     #[test]
