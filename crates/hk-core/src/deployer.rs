@@ -6,6 +6,7 @@ use crate::adapter::{
 use fs2::FileExt;
 use std::io::{Read as _, Seek as _, SeekFrom, Write as _};
 use std::path::{Path, PathBuf};
+use toml_edit::{DocumentMut, Item, TableLike};
 
 pub fn deploy_skill(source_path: &Path, target_skill_dir: &Path) -> Result<String, HkError> {
     std::fs::create_dir_all(target_skill_dir)?;
@@ -331,122 +332,76 @@ fn deploy_mcp_server_json(
     })
 }
 
-/// TOML-based MCP deploy (Codex: ~/.codex/config.toml with [mcp_servers.<name>]).
-fn deploy_mcp_server_toml(config_path: &Path, entry: &McpServerEntry) -> Result<(), HkError> {
-    // Build server entry table. Remote entries use url/http_headers
-    // (Codex's Streamable HTTP schema); stdio entries use command/args/env.
-    // Dispatch on transport (like the JSON writers); validation guarantees
-    // remote entries carry a url by the time a writer runs.
-    let mut server_table = toml::Table::new();
+/// The keys of a `[mcp_servers.<name>]` entry that an install writes. An
+/// install replaces these and leaves every other key of an existing entry
+/// (timeouts, `cwd`, oauth, ...) and its comments where they are.
+const CODEX_MCP_KEYS: &[&str] = &["command", "args", "env", "url", "http_headers"];
+/// `urlTemplate`/`url_template` are deserialize-only aliases of `url`
+/// upstream; one left beside a written `url` would be a duplicate-field error
+/// that makes Grok drop the whole entry.
+const GROK_MCP_KEYS: &[&str] = &[
+    "command",
+    "args",
+    "env",
+    "url",
+    "urlTemplate",
+    "url_template",
+    "type",
+    "headers",
+];
+
+fn toml_string_table<'a>(pairs: impl IntoIterator<Item = (&'a String, &'a String)>) -> toml::Value {
+    toml::Value::Table(
+        pairs
+            .into_iter()
+            .map(|(key, value)| (key.clone(), toml::Value::String(value.clone())))
+            .collect(),
+    )
+}
+
+/// The transport fields of an entry: `url` and headers under `headers_key`
+/// for a remote server, `command`/`args`/`env` for a stdio one. Validation
+/// guarantees a remote entry carries a url by the time a writer runs.
+fn toml_mcp_fields(entry: &McpServerEntry, headers_key: &str) -> toml::Table {
+    let mut fields = toml::Table::new();
     if entry.transport != McpTransport::Stdio {
         let url = entry.url.clone().unwrap_or_default();
-        server_table.insert("url".into(), toml::Value::String(url));
+        fields.insert("url".into(), toml::Value::String(url));
         if !entry.headers.is_empty() {
-            let mut headers_table = toml::Table::new();
-            for (k, v) in &entry.headers {
-                headers_table.insert(k.clone(), toml::Value::String(v.clone()));
-            }
-            server_table.insert("http_headers".into(), toml::Value::Table(headers_table));
+            fields.insert(headers_key.into(), toml_string_table(&entry.headers));
         }
     } else {
-        server_table.insert("command".into(), toml::Value::String(entry.command.clone()));
+        fields.insert("command".into(), toml::Value::String(entry.command.clone()));
         if !entry.args.is_empty() {
-            server_table.insert(
-                "args".into(),
-                toml::Value::Array(
-                    entry
-                        .args
-                        .iter()
-                        .map(|a| toml::Value::String(a.clone()))
-                        .collect(),
-                ),
-            );
+            let args = entry.args.iter().cloned().map(toml::Value::String);
+            fields.insert("args".into(), toml::Value::Array(args.collect()));
         }
         if !entry.env.is_empty() {
-            let mut env_table = toml::Table::new();
-            for (k, v) in &entry.env {
-                env_table.insert(k.clone(), toml::Value::String(v.clone()));
-            }
-            server_table.insert("env".into(), toml::Value::Table(env_table));
+            fields.insert("env".into(), toml_string_table(&entry.env));
         }
     }
+    fields
+}
 
-    upsert_mcp_server_toml(config_path, &entry.name, toml::Value::Table(server_table))
+/// TOML-based MCP deploy (Codex: ~/.codex/config.toml with [mcp_servers.<name>]).
+/// Remote entries use Codex's Streamable HTTP schema (`url`/`http_headers`).
+/// An entry the user switched off (`enabled = false`) stays off.
+fn deploy_mcp_server_toml(config_path: &Path, entry: &McpServerEntry) -> Result<(), HkError> {
+    let fields = toml_mcp_fields(entry, "http_headers");
+    upsert_mcp_server_toml(config_path, &entry.name, fields, CODEX_MCP_KEYS)
 }
 
 /// Grok Build MCP deploy: `[mcp_servers.<name>]` with `headers` (not Codex
-/// `http_headers`) and optional `type = "sse"`. Extra Grok keys on an
-/// existing entry (`cwd`, timeouts, oauth, …) are kept. A newly written
-/// server is removed from `disabled_mcp_servers` so it starts enabled.
+/// `http_headers`) and optional `type = "sse"`. A newly written server is
+/// enabled and removed from `disabled_mcp_servers`.
 fn deploy_mcp_server_grok_toml(config_path: &Path, entry: &McpServerEntry) -> Result<(), HkError> {
-    let existing = read_toml_table(config_path)?;
-    let safe_name = sanitize_mcp_name(&entry.name);
-    let mut server_table = existing
-        .get("mcp_servers")
-        .and_then(|v| v.as_table())
-        .and_then(|t| t.get(&safe_name).or_else(|| t.get(&entry.name)))
-        .and_then(|v| v.as_table())
-        .cloned()
-        .unwrap_or_default();
-
-    if entry.transport != McpTransport::Stdio {
-        let url = entry.url.clone().unwrap_or_default();
-        server_table.insert("url".into(), toml::Value::String(url));
-        // `urlTemplate`/`url_template` are deserialize-only aliases of `url`
-        // upstream; leaving one beside the `url` we just wrote would be a
-        // duplicate-field error that makes Grok drop the whole entry.
-        server_table.remove("urlTemplate");
-        server_table.remove("url_template");
-        server_table.remove("command");
-        server_table.remove("args");
-        server_table.remove("env");
-        if entry.transport == McpTransport::Sse {
-            server_table.insert("type".into(), toml::Value::String("sse".into()));
-        } else {
-            server_table.remove("type");
-        }
-        if entry.headers.is_empty() {
-            server_table.remove("headers");
-        } else {
-            let mut headers_table = toml::Table::new();
-            for (k, v) in &entry.headers {
-                headers_table.insert(k.clone(), toml::Value::String(v.clone()));
-            }
-            server_table.insert("headers".into(), toml::Value::Table(headers_table));
-        }
-    } else {
-        server_table.remove("url");
-        server_table.remove("urlTemplate");
-        server_table.remove("url_template");
-        server_table.remove("type");
-        server_table.remove("headers");
-        server_table.insert("command".into(), toml::Value::String(entry.command.clone()));
-        if entry.args.is_empty() {
-            server_table.remove("args");
-        } else {
-            server_table.insert(
-                "args".into(),
-                toml::Value::Array(
-                    entry
-                        .args
-                        .iter()
-                        .map(|a| toml::Value::String(a.clone()))
-                        .collect(),
-                ),
-            );
-        }
-        if entry.env.is_empty() {
-            server_table.remove("env");
-        } else {
-            let mut env_table = toml::Table::new();
-            for (k, v) in &entry.env {
-                env_table.insert(k.clone(), toml::Value::String(v.clone()));
-            }
-            server_table.insert("env".into(), toml::Value::Table(env_table));
-        }
+    let mut fields = toml_mcp_fields(entry, "headers");
+    if entry.transport == McpTransport::Sse {
+        fields.insert("type".into(), toml::Value::String("sse".into()));
     }
-    server_table.insert("enabled".into(), toml::Value::Boolean(true));
-    upsert_mcp_server_toml(config_path, &entry.name, toml::Value::Table(server_table))?;
+    fields.insert("enabled".into(), toml::Value::Boolean(true));
+    upsert_mcp_server_toml(config_path, &entry.name, fields, GROK_MCP_KEYS)?;
+    let safe_name = sanitize_mcp_name(&entry.name);
     modify_toml_table(config_path, |table| {
         remove_string_from_array(table, "disabled_mcp_servers", &entry.name);
         remove_string_from_array(table, "disabled_mcp_servers", &safe_name);
@@ -454,66 +409,68 @@ fn deploy_mcp_server_grok_toml(config_path: &Path, entry: &McpServerEntry) -> Re
     })
 }
 
-/// Insert/replace `[mcp_servers.<name>]` in a TOML config, preserving the
-/// rest of the file. Shared by deploy (freshly built table) and restore
-/// (snapshot transcoded wholesale).
+/// Write `fields` into `[mcp_servers.<name>]`, creating the entry when it is
+/// missing. Of an existing entry only `owned_keys` are replaced. Shared by
+/// deploy (freshly built fields) and restore (snapshot transcoded wholesale).
 ///
-/// Codex requires names to match ^[a-zA-Z0-9_-]+$; sanitize before inserting.
-/// The original name is stored as `_hk_name` so the scanner can recover it
-/// for consistent grouping with other agents that use the unsanitized name.
+/// Codex requires names to match ^[a-zA-Z0-9_-]+$; a new entry is stored under
+/// the sanitized name, with the original as `_hk_name` so the scanner can
+/// recover it for consistent grouping with agents that use it unsanitized.
 fn upsert_mcp_server_toml(
     config_path: &Path,
     name: &str,
-    mut server_val: toml::Value,
+    mut fields: toml::Table,
+    owned_keys: &[&str],
 ) -> Result<(), HkError> {
-    let parent = config_path
-        .parent()
-        .ok_or_else(|| HkError::Validation("Invalid config path".into()))?;
-    std::fs::create_dir_all(parent)?;
+    modify_toml_table(config_path, |doc| {
+        let servers = toml_child_table(doc, "mcp_servers")?;
+        let key = if servers.contains_key(name) {
+            name.to_string()
+        } else {
+            sanitize_mcp_name(name)
+        };
+        if key != name {
+            fields.insert("_hk_name".into(), toml::Value::String(name.to_string()));
+        }
+        // Something other than a table under the name cannot be merged into.
+        if servers.get(&key).is_some_and(|old| !old.is_table_like()) {
+            servers.remove(&key);
+        }
+        let entry = toml_child_table(servers, &key)?;
+        for stale in owned_keys.iter().filter(|key| !fields.contains_key(**key)) {
+            entry.remove(stale);
+        }
+        for (field, value) in &fields {
+            match value {
+                toml::Value::Table(child) => sync_toml_table(entry, field, child),
+                other => set_toml_value(entry, field, toml_edit_value(other)),
+            }
+        }
+        Ok(())
+    })
+}
 
-    // Read existing TOML or start fresh
-    let existing = std::fs::read_to_string(config_path).unwrap_or_default();
-    let mut doc: toml::Table = if existing.is_empty() {
-        toml::Table::new()
-    } else {
-        existing
-            .parse::<toml::Table>()
-            .map_err(|e| HkError::ConfigCorrupted(format!("Failed to parse TOML config: {e}")))?
+/// Make the table at `key` hold exactly `source`. An existing table is
+/// updated key by key, so a comment trailing a key that stays survives.
+fn sync_toml_table(parent: &mut dyn TableLike, key: &str, source: &toml::Table) {
+    let Some(target) = parent.get_mut(key).and_then(Item::as_table_like_mut) else {
+        parent.insert(key, Item::Table(toml_edit_table(source)));
+        return;
     };
-
-    // Get or create [mcp_servers] table
-    let mcp_servers = doc
-        .entry("mcp_servers")
-        .or_insert_with(|| toml::Value::Table(toml::Table::new()))
-        .as_table_mut()
-        .ok_or_else(|| HkError::ConfigCorrupted("mcp_servers is not a table".into()))?;
-
-    let safe_name = sanitize_mcp_name(name);
-    if safe_name != name {
-        server_val
-            .as_table_mut()
-            .ok_or_else(|| HkError::ConfigCorrupted("MCP server entry is not a table".into()))?
-            .insert("_hk_name".into(), toml::Value::String(name.to_string()));
+    let stale: Vec<String> = target
+        .iter()
+        .map(|(existing, _)| existing.to_string())
+        .filter(|existing| !source.contains_key(existing))
+        .collect();
+    for existing in stale {
+        target.remove(&existing);
     }
-    // Reinstalling or updating must not silently re-enable a server the user
-    // switched off (Codex's `enabled = false`); an explicit `enabled` wins.
-    if let Some(disabled) = mcp_servers
-        .get(&safe_name)
-        .and_then(|v| v.get("enabled"))
-        .filter(|v| v.as_bool() == Some(false))
-        && let Some(table) = server_val.as_table_mut()
-    {
-        table.entry("enabled").or_insert_with(|| disabled.clone());
+    for (field, value) in source {
+        match value {
+            toml::Value::Table(child) => sync_toml_table(target, field, child),
+            other => set_toml_value(target, field, toml_edit_value(other)),
+        }
     }
-    mcp_servers.insert(safe_name, server_val);
-
-    // Write back atomically
-    atomic_write(
-        config_path,
-        &toml::to_string_pretty(&doc).map_err(|e| HkError::Internal(e.to_string()))?,
-    )?;
-
-    Ok(())
 }
 
 /// JSON-based MCP deploy for OpenCode (`~/.config/opencode/opencode.json[c]`).
@@ -745,25 +702,106 @@ fn read_toml_table(path: &Path) -> Result<toml::Table, HkError> {
         .map_err(|e| HkError::ConfigCorrupted(format!("Failed to parse TOML config: {e}")))
 }
 
+fn parse_toml_document(content: &str) -> Result<DocumentMut, HkError> {
+    content
+        .parse::<DocumentMut>()
+        .map_err(|e| HkError::ConfigCorrupted(format!("Failed to parse TOML config: {e}")))
+}
+
+/// `doc` as text, in the line endings of the `original` it was parsed from
+/// (the parser reads CRLF as LF).
+fn render_toml_document(doc: &DocumentMut, original: &str) -> String {
+    let text = doc.to_string();
+    if original.contains("\r\n") {
+        text.replace('\n', "\r\n")
+    } else {
+        text
+    }
+}
+
+/// Edit a TOML config in place. Everything `f` leaves alone is written back
+/// byte for byte: comments, blank lines and key order are the user's.
 fn modify_toml_table(
     path: &Path,
-    f: impl FnOnce(&mut toml::Table) -> Result<(), HkError>,
+    f: impl FnOnce(&mut toml_edit::Table) -> Result<(), HkError>,
 ) -> Result<(), HkError> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let mut doc = read_toml_table(path)?;
-    f(&mut doc)?;
-    atomic_write(
-        path,
-        &toml::to_string_pretty(&doc).map_err(|e| HkError::Internal(e.to_string()))?,
-    )
+    let content = match std::fs::read_to_string(path) {
+        Ok(content) => content,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(e.into()),
+    };
+    let mut doc = parse_toml_document(&content)?;
+    f(doc.as_table_mut())?;
+    atomic_write(path, &render_toml_document(&doc, &content))
 }
 
-fn toml_string_array(table: &toml::Table, key: &str) -> Vec<String> {
+/// The table at `key`, created when missing. A created table prints no
+/// header of its own while it only holds sub-tables.
+fn toml_child_table<'a>(
+    table: &'a mut dyn TableLike,
+    key: &str,
+) -> Result<&'a mut dyn TableLike, HkError> {
+    if !table.contains_key(key) {
+        let mut child = toml_edit::Table::new();
+        child.set_implicit(true);
+        // `insert`, not `entry`: an inline parent takes the child as an
+        // inline table, where `entry` would store a section it cannot print.
+        table.insert(key, Item::Table(child));
+    }
+    table
+        .get_mut(key)
+        .and_then(Item::as_table_like_mut)
+        .ok_or_else(|| HkError::ConfigCorrupted(format!("{key} is not a table")))
+}
+
+/// Set `key` to `value`, keeping a comment that trails the value it replaces.
+fn set_toml_value(table: &mut dyn TableLike, key: &str, value: impl Into<toml_edit::Value>) {
+    let mut value = value.into();
+    if let Some(old) = table.get(key).and_then(Item::as_value) {
+        *value.decor_mut() = old.decor().clone();
+    }
+    table.insert(key, Item::Value(value));
+}
+
+/// A `toml` table as a `toml_edit` one, sub-tables as `[a.b]` sections.
+fn toml_edit_table(source: &toml::Table) -> toml_edit::Table {
+    let mut table = toml_edit::Table::new();
+    for (key, value) in source {
+        let item = match value {
+            toml::Value::Table(child) => Item::Table(toml_edit_table(child)),
+            other => Item::Value(toml_edit_value(other)),
+        };
+        table.insert(key, item);
+    }
+    table
+}
+
+fn toml_edit_value(source: &toml::Value) -> toml_edit::Value {
+    match source {
+        toml::Value::String(text) => text.as_str().into(),
+        toml::Value::Integer(number) => (*number).into(),
+        toml::Value::Float(number) => (*number).into(),
+        toml::Value::Boolean(flag) => (*flag).into(),
+        toml::Value::Datetime(datetime) => (*datetime).into(),
+        toml::Value::Array(items) => {
+            toml_edit::Value::Array(items.iter().map(toml_edit_value).collect())
+        }
+        toml::Value::Table(fields) => toml_edit::Value::InlineTable(
+            fields
+                .iter()
+                .map(|(key, value)| (key.as_str(), toml_edit_value(value)))
+                .collect(),
+        ),
+    }
+}
+
+fn toml_string_array(table: &dyn TableLike, key: &str) -> Vec<String> {
     table
         .get(key)
-        .and_then(|v| v.as_array())
+        .and_then(Item::as_array)
         .map(|arr| {
             arr.iter()
                 .filter_map(|v| v.as_str().map(String::from))
@@ -772,23 +810,16 @@ fn toml_string_array(table: &toml::Table, key: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
-fn set_string_array(table: &mut toml::Table, key: &str, values: &[String]) {
+fn set_string_array(table: &mut dyn TableLike, key: &str, values: &[String]) {
     if values.is_empty() {
         table.remove(key);
-    } else {
-        table.insert(
-            key.into(),
-            toml::Value::Array(
-                values
-                    .iter()
-                    .map(|s| toml::Value::String(s.clone()))
-                    .collect(),
-            ),
-        );
+    } else if toml_string_array(table, key) != values {
+        let array: toml_edit::Array = values.iter().map(String::as_str).collect();
+        set_toml_value(table, key, array);
     }
 }
 
-fn remove_string_from_array(table: &mut toml::Table, key: &str, value: &str) {
+fn remove_string_from_array(table: &mut dyn TableLike, key: &str, value: &str) {
     let mut values = toml_string_array(table, key);
     values.retain(|v| v != value);
     set_string_array(table, key, &values);
@@ -797,19 +828,19 @@ fn remove_string_from_array(table: &mut toml::Table, key: &str, value: &str) {
 /// The `[mcp_servers]` entry for `server_name`, stored under the name itself
 /// or, when the name needed escaping, under its sanitized form.
 fn toml_mcp_entry_mut<'a>(
-    table: &'a mut toml::Table,
+    table: &'a mut toml_edit::Table,
     server_name: &str,
-) -> Option<&'a mut toml::Table> {
-    let servers = table.get_mut("mcp_servers")?.as_table_mut()?;
+) -> Option<&'a mut dyn TableLike> {
+    let servers = table.get_mut("mcp_servers")?.as_table_like_mut()?;
     let key = if servers.contains_key(server_name) {
         server_name.to_string()
     } else {
         sanitize_mcp_name(server_name)
     };
-    servers.get_mut(&key)?.as_table_mut()
+    servers.get_mut(&key)?.as_table_like_mut()
 }
 
-fn apply_grok_user_mcp_enabled(table: &mut toml::Table, server_name: &str, enabled: bool) {
+fn apply_grok_user_mcp_enabled(table: &mut toml_edit::Table, server_name: &str, enabled: bool) {
     let safe = sanitize_mcp_name(server_name);
     let mut disabled = toml_string_array(table, "disabled_mcp_servers");
     if enabled {
@@ -820,7 +851,7 @@ fn apply_grok_user_mcp_enabled(table: &mut toml::Table, server_name: &str, enabl
     set_string_array(table, "disabled_mcp_servers", &disabled);
 
     if let Some(entry) = toml_mcp_entry_mut(table, server_name) {
-        entry.insert("enabled".into(), toml::Value::Boolean(enabled));
+        set_toml_value(entry, "enabled", enabled);
     }
 }
 
@@ -859,7 +890,7 @@ fn unstick_grok_project_mcp(path: &Path, server_name: &str) -> Result<(), HkErro
     }
     modify_toml_table(path, |table| {
         if let Some(entry) = toml_mcp_entry_mut(table, server_name) {
-            entry.insert("enabled".into(), toml::Value::Boolean(true));
+            set_toml_value(entry, "enabled", true);
         }
         Ok(())
     })
@@ -919,15 +950,6 @@ pub fn set_grok_hook_enabled(
     }
 }
 
-fn grok_plugin_table(root: &mut toml::Table) -> Result<&mut toml::Table, HkError> {
-    let plugins = root
-        .entry("plugins")
-        .or_insert_with(|| toml::Value::Table(toml::Table::new()))
-        .as_table_mut()
-        .ok_or_else(|| HkError::ConfigCorrupted("[plugins] is not a table".into()))?;
-    Ok(plugins)
-}
-
 /// Enable/disable a Grok plugin by stable id in `[plugins].enabled` /
 /// `[plugins].disabled`. Disabled wins on conflict; enable adds to enabled
 /// and removes from disabled.
@@ -937,7 +959,7 @@ pub fn set_grok_plugin_enabled(
     enabled: bool,
 ) -> Result<(), HkError> {
     modify_toml_table(config_path, |table| {
-        let plugins = grok_plugin_table(table)?;
+        let plugins = toml_child_table(table, "plugins")?;
         let mut enabled_list = toml_string_array(plugins, "enabled");
         let mut disabled_list = toml_string_array(plugins, "disabled");
         if enabled {
@@ -963,7 +985,10 @@ pub fn set_grok_plugin_enabled(
 fn remove_mcp_server_grok_toml(config_path: &Path, server_name: &str) -> Result<(), HkError> {
     modify_toml_table(config_path, |table| {
         let safe = sanitize_mcp_name(server_name);
-        if let Some(servers) = table.get_mut("mcp_servers").and_then(|v| v.as_table_mut()) {
+        if let Some(servers) = table
+            .get_mut("mcp_servers")
+            .and_then(Item::as_table_like_mut)
+        {
             if servers.remove(server_name).is_none() {
                 servers.remove(&safe);
             }
@@ -975,7 +1000,7 @@ fn remove_mcp_server_grok_toml(config_path: &Path, server_name: &str) -> Result<
         remove_string_from_array(table, "disabled_mcp_servers", &safe);
         if let Some(tools) = table
             .get_mut("disabled_mcp_tools")
-            .and_then(|v| v.as_table_mut())
+            .and_then(Item::as_table_like_mut)
         {
             tools.remove(server_name);
             tools.remove(&safe);
@@ -994,34 +1019,35 @@ pub fn remove_grok_plugin_lists(
     plugin_id: &str,
     plugin_name: Option<&str>,
 ) -> Result<(), HkError> {
-    // Read once, then bail before writing unless a list actually referenced
-    // the plugin: rewriting discards comments and key order, which must never
-    // happen to an untouched shared project config just because a plugin
-    // elsewhere was deleted. (A missing file reads as an empty table and
-    // returns right here.)
-    let mut doc = read_toml_table(config_path)?;
+    // A missing file, or one that never referenced the plugin, is left
+    // untouched rather than created or rewritten.
     let keep = |v: &String| v != plugin_id && plugin_name.is_none_or(|n| v != n);
-    let Some(plugins) = doc.get_mut("plugins").and_then(|v| v.as_table_mut()) else {
-        return Ok(());
+    let referenced = |plugins: &dyn TableLike| {
+        ["enabled", "disabled"]
+            .iter()
+            .any(|key| toml_string_array(plugins, key).iter().any(|v| !keep(v)))
     };
-    let references_plugin = ["enabled", "disabled"]
-        .iter()
-        .any(|key| toml_string_array(plugins, key).iter().any(|v| !keep(v)));
-    if !references_plugin {
+    if !config_path.exists() {
         return Ok(());
     }
-    for key in ["enabled", "disabled"] {
-        let mut list = toml_string_array(plugins, key);
-        list.retain(keep);
-        set_string_array(plugins, key, &list);
-    }
-    if plugins.is_empty() {
-        doc.remove("plugins");
-    }
-    atomic_write(
-        config_path,
-        &toml::to_string_pretty(&doc).map_err(|e| HkError::Internal(e.to_string()))?,
-    )
+    modify_toml_table(config_path, |doc| {
+        let Some(plugins) = doc
+            .get_mut("plugins")
+            .and_then(Item::as_table_like_mut)
+            .filter(|plugins| referenced(&**plugins))
+        else {
+            return Ok(());
+        };
+        for key in ["enabled", "disabled"] {
+            let mut list = toml_string_array(plugins, key);
+            list.retain(keep);
+            set_string_array(plugins, key, &list);
+        }
+        if plugins.is_empty() {
+            doc.remove("plugins");
+        }
+        Ok(())
+    })
 }
 
 /// Flip a Kiro MCP server's native `disabled` flag in place.
@@ -2171,23 +2197,15 @@ pub fn remove_mcp_server(
         return Ok(());
     }
     match format {
-        McpFormat::Toml => {
-            let content = std::fs::read_to_string(config_path)?;
-            let mut doc: toml::Table = content
-                .parse::<toml::Table>()
-                .map_err(|e| HkError::ConfigCorrupted(e.to_string()))?;
-            if let Some(servers) = doc.get_mut("mcp_servers").and_then(|v| v.as_table_mut()) {
+        McpFormat::Toml => modify_toml_table(config_path, |doc| {
+            if let Some(servers) = doc.get_mut("mcp_servers").and_then(Item::as_table_like_mut) {
                 // Try original name first, then sanitized TOML key.
                 if servers.remove(server_name).is_none() {
                     servers.remove(&sanitize_mcp_name(server_name));
                 }
             }
-            atomic_write(
-                config_path,
-                &toml::to_string_pretty(&doc).map_err(|e| HkError::Internal(e.to_string()))?,
-            )?;
             Ok(())
-        }
+        }),
         McpFormat::Opencode => remove_mcp_server_opencode(config_path, server_name),
         McpFormat::HermesYaml => modify_hermes_yaml(config_path, |root| {
             if let Some(servers) = root.get_mut("mcp_servers").and_then(|v| v.as_mapping_mut()) {
@@ -2488,9 +2506,9 @@ pub fn restore_mcp_server(
             // The snapshot is the raw on-disk table as JSON, so transcoding it
             // back wholesale preserves every key — url, http_headers, and
             // anything Codex adds later.
-            let toml_val: toml::Value = serde_json::from_value(entry.clone())
+            let fields: toml::Table = serde_json::from_value(entry.clone())
                 .map_err(|e| HkError::ConfigCorrupted(format!("saved MCP snapshot: {e}")))?;
-            upsert_mcp_server_toml(config_path, server_name, toml_val)
+            upsert_mcp_server_toml(config_path, server_name, fields, CODEX_MCP_KEYS)
         }
         McpFormat::Opencode => restore_mcp_server_opencode(config_path, server_name, entry),
         McpFormat::HermesYaml => unreachable!(
@@ -2697,7 +2715,7 @@ pub fn set_codex_mcp_enabled(
         let entry = toml_mcp_entry_mut(doc, server_name).ok_or_else(|| {
             HkError::NotFound(format!("MCP server '{server_name}' not found in config"))
         })?;
-        entry.insert("enabled".into(), toml::Value::Boolean(enabled));
+        set_toml_value(entry, "enabled", enabled);
         Ok(())
     })
 }
@@ -2722,26 +2740,12 @@ pub fn set_codex_plugin_enabled(
 
     let mut content = String::new();
     (&file).read_to_string(&mut content)?;
-    let mut doc: toml::Table = if content.is_empty() {
-        toml::Table::new()
-    } else {
-        content
-            .parse::<toml::Table>()
-            .map_err(|e| HkError::ConfigCorrupted(e.to_string()))?
-    };
-    let plugins = doc
-        .entry("plugins")
-        .or_insert_with(|| toml::Value::Table(toml::Table::new()))
-        .as_table_mut()
-        .ok_or_else(|| HkError::ConfigCorrupted("plugins is not a table".into()))?;
-    let entry = plugins
-        .entry(plugin_key)
-        .or_insert_with(|| toml::Value::Table(toml::Table::new()))
-        .as_table_mut()
-        .ok_or_else(|| HkError::ConfigCorrupted("plugin entry is not a table".into()))?;
-    entry.insert("enabled".into(), toml::Value::Boolean(enabled));
+    let mut doc = parse_toml_document(&content)?;
+    let plugins = toml_child_table(doc.as_table_mut(), "plugins")?;
+    let entry = toml_child_table(plugins, plugin_key)?;
+    set_toml_value(entry, "enabled", enabled);
 
-    let output = toml::to_string_pretty(&doc).map_err(|e| HkError::Internal(e.to_string()))?;
+    let output = render_toml_document(&doc, &content);
     (&file).seek(SeekFrom::Start(0))?;
     file.set_len(0)?;
     (&file).write_all(output.as_bytes())?;
@@ -2764,15 +2768,13 @@ pub fn remove_codex_plugin_entry(config_path: &Path, plugin_key: &str) -> Result
 
     let mut content = String::new();
     (&file).read_to_string(&mut content)?;
-    let mut doc: toml::Table = content
-        .parse::<toml::Table>()
-        .map_err(|e| HkError::ConfigCorrupted(e.to_string()))?;
+    let mut doc = parse_toml_document(&content)?;
 
-    if let Some(plugins) = doc.get_mut("plugins").and_then(|v| v.as_table_mut()) {
+    if let Some(plugins) = doc.get_mut("plugins").and_then(Item::as_table_like_mut) {
         plugins.remove(plugin_key);
     }
 
-    let output = toml::to_string_pretty(&doc).map_err(|e| HkError::Internal(e.to_string()))?;
+    let output = render_toml_document(&doc, &content);
     (&file).seek(SeekFrom::Start(0))?;
     file.set_len(0)?;
     (&file).write_all(output.as_bytes())?;
@@ -5363,55 +5365,104 @@ mod tests {
         assert!(set_hermes_mcp_enabled(&cfg, "ghost", false).is_err());
     }
 
+    const COMMENTED_CODEX_CONFIG: &str = "\
+# my config
+model = \"gpt-5\" # preferred
+
+# second on purpose
+[mcp_servers.my-srv]
+command = \"npx\"
+startup_timeout_sec = 20 # slow machine
+args = [\"-y\", \"srv\"] # pinned
+
+[mcp_servers.my-srv.env]
+TOKEN = \"secret\" # rotate monthly
+DEBUG = \"1\"
+
+[mcp_servers.other]
+command = \"x\"
+";
+
     #[test]
-    fn test_set_codex_mcp_enabled_keeps_env_and_other_servers() {
+    fn test_set_codex_mcp_enabled_changes_only_the_enabled_line() {
         let tmp = tempfile::tempdir().unwrap();
         let cfg = tmp.path().join("config.toml");
-        std::fs::write(
-            &cfg,
-            "model = \"gpt-5\"\n\n[mcp_servers.my-srv]\ncommand = \"npx\"\nargs = [\"-y\", \"srv\"]\n\n\
-             [mcp_servers.my-srv.env]\nTOKEN = \"secret\"\n\n[mcp_servers.other]\ncommand = \"x\"\n",
-        )
-        .unwrap();
+        std::fs::write(&cfg, COMMENTED_CODEX_CONFIG).unwrap();
+        let with_flag = |flag: &str| {
+            COMMENTED_CODEX_CONFIG.replace("# pinned\n", &format!("# pinned\nenabled = {flag}\n"))
+        };
 
         // Original name `my srv` resolves to the sanitized key `my-srv`.
         set_codex_mcp_enabled(&cfg, "my srv", false).unwrap();
-        let doc: toml::Table = std::fs::read_to_string(&cfg).unwrap().parse().unwrap();
-        let srv = doc["mcp_servers"]["my-srv"].as_table().unwrap();
-        assert_eq!(srv["enabled"].as_bool(), Some(false));
-        assert_eq!(srv["env"]["TOKEN"].as_str(), Some("secret"));
-        assert_eq!(srv["command"].as_str(), Some("npx"));
-        assert!(doc["mcp_servers"]["other"].get("enabled").is_none());
-        assert_eq!(doc["model"].as_str(), Some("gpt-5"));
+        assert_eq!(std::fs::read_to_string(&cfg).unwrap(), with_flag("false"));
 
         set_codex_mcp_enabled(&cfg, "my srv", true).unwrap();
-        let doc: toml::Table = std::fs::read_to_string(&cfg).unwrap().parse().unwrap();
+        assert_eq!(std::fs::read_to_string(&cfg).unwrap(), with_flag("true"));
+
+        // A file with Windows line endings keeps them.
+        std::fs::write(&cfg, COMMENTED_CODEX_CONFIG.replace('\n', "\r\n")).unwrap();
+        set_codex_mcp_enabled(&cfg, "my srv", false).unwrap();
         assert_eq!(
-            doc["mcp_servers"]["my-srv"]["enabled"].as_bool(),
-            Some(true)
-        );
-        assert_eq!(
-            doc["mcp_servers"]["my-srv"]["env"]["TOKEN"].as_str(),
-            Some("secret")
+            std::fs::read_to_string(&cfg).unwrap(),
+            with_flag("false").replace('\n', "\r\n")
         );
     }
 
     #[test]
-    fn test_upsert_mcp_server_toml_keeps_enabled_false() {
+    fn test_upsert_mcp_server_toml_writes_into_an_inline_servers_table() {
         let tmp = tempfile::tempdir().unwrap();
         let cfg = tmp.path().join("config.toml");
-        std::fs::write(
-            &cfg,
-            "[mcp_servers.a]\ncommand = \"old\"\nenabled = false\n\n[mcp_servers.b]\ncommand = \"b\"\n",
-        )
-        .unwrap();
-        let entry: toml::Value = "command = \"new\"".parse().unwrap();
-        upsert_mcp_server_toml(&cfg, "a", entry.clone()).unwrap();
-        upsert_mcp_server_toml(&cfg, "b", entry).unwrap();
+        let inline = "mcp_servers = { a = { command = \"x\" }, broken = \"not a table\" }\n";
+        std::fs::write(&cfg, inline).unwrap();
+        let entry: toml::Table = "command = \"new\"".parse().unwrap();
+        upsert_mcp_server_toml(&cfg, "b", entry.clone(), CODEX_MCP_KEYS).unwrap();
+        upsert_mcp_server_toml(&cfg, "broken", entry, CODEX_MCP_KEYS).unwrap();
         let doc: toml::Table = std::fs::read_to_string(&cfg).unwrap().parse().unwrap();
-        assert_eq!(doc["mcp_servers"]["a"]["command"].as_str(), Some("new"));
-        assert_eq!(doc["mcp_servers"]["a"]["enabled"].as_bool(), Some(false));
-        assert!(doc["mcp_servers"]["b"].get("enabled").is_none());
+        assert_eq!(doc["mcp_servers"]["a"]["command"].as_str(), Some("x"));
+        assert_eq!(doc["mcp_servers"]["b"]["command"].as_str(), Some("new"));
+        assert_eq!(
+            doc["mcp_servers"]["broken"]["command"].as_str(),
+            Some("new")
+        );
+    }
+
+    #[test]
+    fn test_upsert_mcp_server_toml_replaces_only_the_keys_it_writes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let cfg = tmp.path().join("config.toml");
+        std::fs::write(&cfg, COMMENTED_CODEX_CONFIG).unwrap();
+        // A server the user switched off stays off when it is reinstalled.
+        set_codex_mcp_enabled(&cfg, "my-srv", false).unwrap();
+        let entry: toml::Table = "command = \"new\"\n[env]\nTOKEN = \"fresh\""
+            .parse()
+            .unwrap();
+        upsert_mcp_server_toml(&cfg, "my-srv", entry.clone(), CODEX_MCP_KEYS).unwrap();
+        upsert_mcp_server_toml(&cfg, "added", entry, CODEX_MCP_KEYS).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&cfg).unwrap(),
+            "\
+# my config
+model = \"gpt-5\" # preferred
+
+# second on purpose
+[mcp_servers.my-srv]
+command = \"new\"
+startup_timeout_sec = 20 # slow machine
+enabled = false
+
+[mcp_servers.my-srv.env]
+TOKEN = \"fresh\" # rotate monthly
+
+[mcp_servers.other]
+command = \"x\"
+
+[mcp_servers.added]
+command = \"new\"
+
+[mcp_servers.added.env]
+TOKEN = \"fresh\"
+"
+        );
     }
 
     #[test]
