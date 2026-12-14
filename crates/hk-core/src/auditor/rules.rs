@@ -25,6 +25,7 @@ pub use permissions::{
     BroadPermissions, PermissionCombinationRisk, SupplyChainRisk, UnknownSource,
 };
 pub use plugin::{PluginLifecycleScripts, PluginSourceTrust};
+pub(crate) use shared::join_source_files;
 
 pub fn all_rules() -> Vec<Box<dyn AuditRule>> {
     vec![
