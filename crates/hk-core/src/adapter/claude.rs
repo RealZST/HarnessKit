@@ -448,8 +448,7 @@ impl ClaudeAdapter {
             let install_path = install
                 .get("installPath")
                 .and_then(|v| v.as_str())
-                .map(PathBuf::from)
-                .and_then(|p| p.parent().map(PathBuf::from)); // strip version component
+                .map(PathBuf::from);
 
             let installed_at = install
                 .get("installedAt")

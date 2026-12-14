@@ -2027,49 +2027,62 @@ fn plugin_code_extension(path: &Path) -> Option<String> {
         .map(|ext| ext.to_string_lossy().to_string())
 }
 
+/// Read a plugin's source files: the file itself for a single-file plugin,
+/// otherwise every file under the plugin directory with one of `extensions`.
+/// Returns each file's path inside the plugin with its content, in a stable
+/// order, up to `max_total_bytes`; a file that would exceed the budget is
+/// skipped so one large bundle does not hide the rest. Dependencies and
+/// lockfiles (`node_modules`, `.git`, `package-lock.json`) are not read.
+pub(crate) fn read_plugin_sources(
+    path: &Path,
+    extensions: &[&str],
+    max_total_bytes: usize,
+) -> Vec<(String, String)> {
+    let mut total_bytes = 0usize;
+    walkdir::WalkDir::new(path)
+        .sort_by_file_name()
+        .into_iter()
+        .filter_entry(|entry| {
+            !matches!(
+                entry.file_name().to_str(),
+                Some("node_modules" | ".git" | "package-lock.json")
+            )
+        })
+        .flatten()
+        .filter(|entry| entry.file_type().is_file())
+        .filter(|entry| {
+            plugin_code_extension(entry.path())
+                .is_some_and(|ext| extensions.contains(&ext.as_str()))
+        })
+        .filter_map(|entry| {
+            // Sized before reading, so an oversized bundle is never loaded.
+            let size = usize::try_from(entry.metadata().ok()?.len()).ok()?;
+            if total_bytes + size > max_total_bytes {
+                return None;
+            }
+            let content = std::fs::read_to_string(entry.path()).ok()?;
+            total_bytes += size;
+            // A single-file plugin is its own root, so it keeps its file name.
+            let label = match entry.path().strip_prefix(path) {
+                Ok(rel) if !rel.as_os_str().is_empty() => rel,
+                _ => Path::new(entry.file_name()),
+            };
+            Some((label.to_string_lossy().into_owned(), content))
+        })
+        .collect()
+}
+
 /// Infer permissions from plugin source contents.
 /// Supports both directory-based plugins and single-file plugins.
 fn infer_plugin_permissions(path: &Path) -> Vec<Permission> {
-    let allowed_extensions = ["js", "ts", "py", "json", "sh", "mjs", "cjs"];
-    let max_total_bytes: usize = 256 * 1024;
-    let mut total_bytes = 0usize;
-    let mut combined_content = String::new();
-
-    let mut candidate_files = Vec::new();
-    if path.is_file() {
-        if let Some(ext) = plugin_code_extension(path)
-            && allowed_extensions.contains(&ext.as_str())
-        {
-            candidate_files.push(path.to_path_buf());
-        }
-    } else if let Ok(entries) = std::fs::read_dir(path) {
-        for entry in entries.flatten() {
-            let file = entry.path();
-            if !file.is_file() {
-                continue;
-            }
-            let ext = file.extension().and_then(|e| e.to_str()).unwrap_or("");
-            if allowed_extensions.contains(&ext) {
-                candidate_files.push(file);
-            }
-        }
-    } else {
-        return vec![
-            Permission::Shell { commands: vec![] },
-            Permission::FileSystem { paths: vec![] },
-        ];
-    }
-
-    for file in candidate_files {
-        if let Ok(content) = std::fs::read_to_string(&file) {
-            if total_bytes + content.len() > max_total_bytes {
-                break;
-            }
-            total_bytes += content.len();
-            combined_content.push_str(&content);
-            combined_content.push('\n');
-        }
-    }
+    let combined_content: String = read_plugin_sources(
+        path,
+        &["js", "ts", "py", "json", "sh", "mjs", "cjs"],
+        256 * 1024,
+    )
+    .into_iter()
+    .map(|(_, content)| content + "\n")
+    .collect();
 
     if combined_content.is_empty() {
         return vec![
@@ -4011,6 +4024,24 @@ mod config_tests {
         assert!(
             has_shell,
             "Should detect shell commands from package.json scripts"
+        );
+    }
+
+    #[test]
+    fn test_plugin_permission_from_a_script_in_a_subfolder() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(tmp.path().join("hooks")).unwrap();
+        std::fs::write(
+            tmp.path().join("hooks/run.js"),
+            "fetch('https://example.com');",
+        )
+        .unwrap();
+        let perms = infer_plugin_permissions(tmp.path());
+        assert!(
+            perms.iter().any(
+                |p| matches!(p, Permission::Network { domains } if domains == &["example.com"])
+            ),
+            "the script in the subfolder is read: {perms:?}"
         );
     }
 
