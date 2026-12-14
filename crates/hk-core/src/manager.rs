@@ -238,7 +238,14 @@ fn toggle_mcp(
         // advanced keys, and take NO DB snapshot — the on-disk `enabled` is read
         // back by read_mcp_servers on rescan. Mirrors `hermes mcp` enable/disable.
         // Docs: https://hermes-agent.nousresearch.com/docs/reference/mcp-config-reference
-        if a.supports_native_mcp_toggle() {
+        // Codex servers disabled by older versions were removed from config.toml
+        // and snapshotted; enabling one goes through the generic restore below
+        // (which also reports redacted secrets) instead of the in-place flag.
+        let codex_legacy = enabled
+            && a.name() == "codex"
+            && deployer::read_mcp_server_config(&config_path, &ext.name, a.mcp_format())?.is_none()
+            && store.get_disabled_config(&ext.id)?.is_some();
+        if a.supports_native_mcp_toggle() && !codex_legacy {
             if a.name() == "kiro" {
                 deployer::set_kiro_mcp_enabled(&config_path, &ext.name, enabled)?;
             } else if a.name() == "omp" {
@@ -268,6 +275,10 @@ fn toggle_mcp(
                 // Per-server `enabled` field flipped in place in openclaw.json
                 // (JSON5 CST edit keeps comments and all other keys).
                 deployer::set_openclaw_mcp_enabled(&config_path, &ext.name, enabled)?;
+            } else if a.name() == "codex" {
+                // `enabled = false` on the `[mcp_servers.<name>]` table; env and
+                // the rest of the entry stay in config.toml.
+                deployer::set_codex_mcp_enabled(&config_path, &ext.name, enabled)?;
             } else if a.name() == "grok" {
                 // Personal disable writes user `disabled_mcp_servers` only.
                 // Enable also unsticks a sticky project `enabled = false`.
@@ -1400,6 +1411,104 @@ pub(crate) fn copy_dir_contents(src: &Path, dst: &Path) -> Result<(), HkError> {
 mod tests {
     use super::*;
     use tempfile::TempDir;
+
+    /// State left by older versions: the entry is gone from config.toml and
+    /// only the DB snapshot holds it. Returns the extension id.
+    fn codex_legacy_setup(
+        dir: &TempDir,
+        store: &crate::store::Store,
+        snapshot: &str,
+    ) -> (String, Vec<Box<dyn crate::adapter::AgentAdapter>>) {
+        use crate::adapter::codex::CodexAdapter;
+
+        let cfg = dir.path().join(".codex/config.toml");
+        std::fs::create_dir_all(cfg.parent().unwrap()).unwrap();
+        std::fs::write(&cfg, "[mcp_servers.github]\ncommand = \"npx\"\n").unwrap();
+        let adapter = CodexAdapter::with_home(dir.path().to_path_buf());
+        store
+            .sync_extensions(&crate::scanner::scan_mcp_servers(&adapter))
+            .unwrap();
+        let ext_id = store.list_extensions(None, None).unwrap()[0].id.clone();
+        std::fs::write(&cfg, "").unwrap();
+        store.set_enabled(&ext_id, false).unwrap();
+        store.set_disabled_config(&ext_id, Some(snapshot)).unwrap();
+        (ext_id, vec![Box::new(adapter)])
+    }
+
+    #[test]
+    fn test_codex_mcp_enable_restores_legacy_snapshot() {
+        use crate::adapter::AgentAdapter;
+        use crate::adapter::codex::CodexAdapter;
+
+        let dir = TempDir::new().unwrap();
+        let store = crate::store::Store::open(&dir.path().join("test.db")).unwrap();
+        let (ext_id, adapters) = codex_legacy_setup(
+            &dir,
+            &store,
+            r#"{"command":"npx","env":{"TOKEN":"secret"}}"#,
+        );
+
+        let outcome = toggle_extension_with_adapters(&store, &adapters, &ext_id, true).unwrap();
+        assert!(outcome.redacted_secret_keys.is_empty());
+        let servers = CodexAdapter::with_home(dir.path().to_path_buf()).read_mcp_servers();
+        assert_eq!(servers.len(), 1);
+        assert!(servers[0].enabled);
+        assert_eq!(servers[0].env["TOKEN"], "secret");
+        assert!(store.get_disabled_config(&ext_id).unwrap().is_none());
+    }
+
+    #[test]
+    fn test_codex_legacy_enable_reports_redacted_secret_keys() {
+        let dir = TempDir::new().unwrap();
+        let store = crate::store::Store::open(&dir.path().join("test.db")).unwrap();
+        let (ext_id, adapters) = codex_legacy_setup(
+            &dir,
+            &store,
+            r#"{"command":"npx","env":{"TOKEN":"<redacted>"}}"#,
+        );
+
+        let outcome = toggle_extension_with_adapters(&store, &adapters, &ext_id, true).unwrap();
+        assert_eq!(outcome.redacted_secret_keys, vec!["TOKEN".to_string()]);
+    }
+
+    #[test]
+    fn test_codex_mcp_toggle_keeps_entry_and_env() {
+        use crate::adapter::AgentAdapter;
+        use crate::adapter::codex::CodexAdapter;
+
+        let dir = TempDir::new().unwrap();
+        let store = crate::store::Store::open(&dir.path().join("test.db")).unwrap();
+        let cfg = dir.path().join(".codex/config.toml");
+        std::fs::create_dir_all(cfg.parent().unwrap()).unwrap();
+        std::fs::write(
+            &cfg,
+            "[mcp_servers.github]\ncommand = \"npx\"\n\n[mcp_servers.github.env]\nTOKEN = \"secret\"\n",
+        )
+        .unwrap();
+
+        let adapter = CodexAdapter::with_home(dir.path().to_path_buf());
+        let exts = crate::scanner::scan_mcp_servers(&adapter);
+        store.sync_extensions(&exts).unwrap();
+        let ext_id = store.list_extensions(None, None).unwrap()[0].id.clone();
+        let adapters: Vec<Box<dyn AgentAdapter>> = vec![Box::new(adapter)];
+        let entry = || {
+            let doc: toml::Table = std::fs::read_to_string(&cfg).unwrap().parse().unwrap();
+            doc["mcp_servers"]["github"].as_table().unwrap().clone()
+        };
+
+        toggle_extension_with_adapters(&store, &adapters, &ext_id, false).unwrap();
+        assert_eq!(entry()["enabled"].as_bool(), Some(false));
+        // A rescan reports the on-disk disabled state instead of "enabled".
+        let rescanned =
+            crate::scanner::scan_mcp_servers(&CodexAdapter::with_home(dir.path().to_path_buf()));
+        assert!(!rescanned[0].enabled);
+        assert_eq!(entry()["env"]["TOKEN"].as_str(), Some("secret"));
+        assert!(store.get_disabled_config(&ext_id).unwrap().is_none());
+
+        toggle_extension_with_adapters(&store, &adapters, &ext_id, true).unwrap();
+        assert_eq!(entry()["enabled"].as_bool(), Some(true));
+        assert_eq!(entry()["env"]["TOKEN"].as_str(), Some("secret"));
+    }
 
     #[test]
     fn test_toggle_extension() {

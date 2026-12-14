@@ -1228,7 +1228,7 @@ mod tests {
         for a in &adapters {
             let expected = matches!(
                 a.name(),
-                "hermes" | "kiro" | "omp" | "dsh" | "grok" | "openclaw" | "pi"
+                "hermes" | "kiro" | "omp" | "dsh" | "grok" | "openclaw" | "pi" | "codex"
             );
             assert_eq!(
                 a.supports_native_mcp_toggle(),

@@ -80,7 +80,7 @@ The switch acts on the whole row: every agent the row covers, in that row's scop
 What changes on disk depends on the kind:
 
 - **Skills.** `SKILL.md` becomes `SKILL.md.disabled`, and a single-file skill, `<name>.md`, becomes `<name>.md.disabled`. On Hermes, HarnessKit adds the skill to `skills.disabled` in `~/.hermes/config.yaml` instead.
-- **MCP servers.** Hermes, OpenClaw, Kiro, Oh My Pi, Pi, Grok Build and DeepSeek Harness have their own switch, which HarnessKit flips. Elsewhere, HarnessKit removes the entry from the config file and keeps a snapshot in its database, secrets included, to write back when you enable it.
+- **MCP servers.** Codex, Hermes, OpenClaw, Kiro, Oh My Pi, Pi, Grok Build and DeepSeek Harness have their own switch, which HarnessKit flips. Elsewhere, HarnessKit removes the entry from the config file and keeps a snapshot in its database, secrets included, to write back when you enable it.
 - **Hooks.** Grok Build and Kiro have their own switch. Elsewhere, hooks get the same snapshot as MCP servers.
 - **Plugins.** Claude Code, Codex, Gemini CLI, Hermes, Grok Build, DeepSeek Harness and Copilot's VS Code plugins use the agent's own plugin setting. Elsewhere, HarnessKit adds `.disabled` to the name of the plugin's `plugin.json`, or of the plugin file itself.
 - **CLIs.** HarnessKit records a CLI's state in its database, and switches the skills and MCP servers that came with it too.

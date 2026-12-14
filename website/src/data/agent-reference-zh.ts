@@ -20,7 +20,7 @@ export const AGENT_REFERENCE_ZH: Readonly<Record<string, Sentences>> = {
     ],
   },
   codex: {
-    nativeDisable: {},
+    nativeDisable: { mcp: "为该 server 设置 `enabled = false`。" },
     notes: [
       "只有 Codex 的全局 skill 安装在共享的 `~/.agents/skills/` 文件夹中。",
       "若 `config.toml` 设置了 `project_doc_fallback_filenames`，HarnessKit 会改为按这些文件名查找，不再使用上面 4 个规则文件名。",

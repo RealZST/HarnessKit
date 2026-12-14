@@ -275,11 +275,21 @@ impl AgentAdapter for CodexAdapter {
                     transport,
                     url,
                     headers: toml_string_map(table, "http_headers"),
-                    // Codex's TOML schema has no agent-native disable concept.
-                    enabled: true,
+                    // `enabled = false` is Codex's own off switch; absent means on.
+                    // https://developers.openai.com/codex/mcp
+                    enabled: table
+                        .and_then(|t| t.get("enabled"))
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(true),
                 }
             })
             .collect()
+    }
+
+    fn supports_native_mcp_toggle(&self) -> bool {
+        // `enabled = false` in `[mcp_servers.<name>]`, flipped in place by
+        // deployer::set_codex_mcp_enabled so `env` etc. stay in config.toml.
+        true
     }
 
     fn remote_mcp_schema(&self) -> RemoteMcpSchema {
@@ -431,6 +441,39 @@ args = ["-y", "srv"]
         assert_eq!(figma.headers["X-Figma-Region"], "us-east-1");
         let fs_entry = servers.iter().find(|s| s.name == "fs").unwrap();
         assert_eq!(fs_entry.transport, McpTransport::Stdio);
+    }
+
+    #[test]
+    fn read_mcp_servers_reads_native_enabled_flag() {
+        let tmp = tempfile::tempdir().unwrap();
+        let config = tmp.path().join("config.toml");
+        fs::write(
+            &config,
+            r#"
+[mcp_servers.off]
+command = "x"
+enabled = false
+
+[mcp_servers.off.env]
+TOKEN = "secret"
+
+[mcp_servers.on]
+command = "y"
+enabled = true
+
+[mcp_servers.default]
+command = "z"
+"#,
+        )
+        .unwrap();
+        let adapter = CodexAdapter::with_home(tmp.path().to_path_buf());
+        let servers = adapter.read_mcp_servers_from(&config);
+        let enabled = |n: &str| servers.iter().find(|s| s.name == n).unwrap().enabled;
+        assert!(!enabled("off"));
+        assert!(enabled("on"));
+        assert!(enabled("default"));
+        let off = servers.iter().find(|s| s.name == "off").unwrap();
+        assert_eq!(off.env["TOKEN"], "secret");
     }
 
     /// Helper: create a plugin version directory with a manifest
