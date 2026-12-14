@@ -656,19 +656,13 @@ fn audit_extension_by_name(
     results
 }
 
-/// Read a plugin's scripts for audit analysis, concatenated with file markers.
-/// Reads .js, .ts, .py, .sh files (see `scanner::read_plugin_sources`).
-/// NOTE: .json files are excluded — package.json is handled separately by
-/// `infer_plugin_permissions` and `plugin-lifecycle-scripts` rule.
+/// Read a plugin's scripts for audit analysis, as the one text the rules
+/// read. `.json` files are left out; `infer_plugin_permissions` reads those.
 fn read_plugin_content(plugin_path: &str) -> String {
-    scanner::read_plugin_sources(
+    crate::auditor::rules::join_source_files(scanner::read_plugin_sources(
         std::path::Path::new(plugin_path),
         &["js", "ts", "py", "sh", "mjs", "cjs"],
-    )
-    .into_iter()
-    .map(|(file, content)| format!("// === {file} ===\n{content}"))
-    .collect::<Vec<_>>()
-    .join("\n")
+    ))
 }
 
 /// Delegate a plugin uninstall to the agent's own CLI (see
