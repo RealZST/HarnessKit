@@ -1,6 +1,6 @@
 {
   "productName": "HarnessKit",
-  "version": "1.18.0",
+  "version": "1.18.1",
   "identifier": "com.harnesskit.app",
   "build": {
     "frontendDist": "../../dist",
