@@ -657,14 +657,13 @@ fn audit_extension_by_name(
 }
 
 /// Read a plugin's scripts for audit analysis, concatenated with file markers.
-/// Reads .js, .ts, .py, .sh files up to a total of 512 KB.
+/// Reads .js, .ts, .py, .sh files (see `scanner::read_plugin_sources`).
 /// NOTE: .json files are excluded — package.json is handled separately by
 /// `infer_plugin_permissions` and `plugin-lifecycle-scripts` rule.
 fn read_plugin_content(plugin_path: &str) -> String {
     scanner::read_plugin_sources(
         std::path::Path::new(plugin_path),
         &["js", "ts", "py", "sh", "mjs", "cjs"],
-        512 * 1024,
     )
     .into_iter()
     .map(|(file, content)| format!("// === {file} ===\n{content}"))
