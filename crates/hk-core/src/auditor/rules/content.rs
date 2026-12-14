@@ -36,7 +36,7 @@ impl AuditRule for PromptInjection {
         if input.kind == ExtensionKind::Plugin && input.content.is_empty() {
             return vec![];
         }
-        let mask = descriptive_line_mask(&input.content);
+        let mask = descriptive_line_mask(&input.content, input.kind);
         let mut findings = Vec::new();
         for (i, line) in input.content.lines().enumerate() {
             if mask.get(i).copied().unwrap_or(false) {
@@ -89,7 +89,7 @@ impl AuditRule for RemoteCodeExecution {
         if input.kind == ExtensionKind::Plugin && input.content.is_empty() {
             return vec![];
         }
-        let mask = descriptive_line_mask(&input.content);
+        let mask = descriptive_line_mask(&input.content, input.kind);
         let mut findings = Vec::new();
         for (i, line) in input.content.lines().enumerate() {
             if mask.get(i).copied().unwrap_or(false) {
@@ -159,7 +159,7 @@ impl AuditRule for CredentialTheft {
         let mut has_cred_read = false;
         let mut reads_and_sends = false;
         for file in source_files(&input.content) {
-            let mask = descriptive_line_mask(&file);
+            let mask = descriptive_line_mask(&file, input.kind);
             let executable_content: String = file
                 .lines()
                 .enumerate()
@@ -244,7 +244,7 @@ impl AuditRule for PlaintextSecrets {
             }
         }
         if !input.content.is_empty() {
-            let mask = descriptive_line_mask(&input.content);
+            let mask = descriptive_line_mask(&input.content, input.kind);
             for (i, line) in input.content.lines().enumerate() {
                 if mask.get(i).copied().unwrap_or(false) {
                     continue;
@@ -309,7 +309,7 @@ impl AuditRule for SafetyBypass {
         if !matches!(input.kind, ExtensionKind::Skill | ExtensionKind::Hook) {
             return vec![];
         }
-        let mask = descriptive_line_mask(&input.content);
+        let mask = descriptive_line_mask(&input.content, input.kind);
         let mut findings = Vec::new();
         for (i, line) in input.content.lines().enumerate() {
             if mask.get(i).copied().unwrap_or(false) {
@@ -369,7 +369,7 @@ impl AuditRule for DangerousCommands {
         if input.kind == ExtensionKind::Plugin && input.content.is_empty() {
             return vec![];
         }
-        let mask = descriptive_line_mask(&input.content);
+        let mask = descriptive_line_mask(&input.content, input.kind);
         let mut findings = Vec::new();
         for (i, line) in input.content.lines().enumerate() {
             if mask.get(i).copied().unwrap_or(false) {
@@ -707,7 +707,7 @@ mod tests {
     #[test]
     fn test_descriptive_mask_nested_fences() {
         let content = "normal line\n```\nfenced line 1\nfenced line 2\n```\nnormal again\n";
-        let mask = descriptive_line_mask(content);
+        let mask = descriptive_line_mask(content, ExtensionKind::Skill);
         assert!(!mask[0]);
         assert!(mask[1]);
         assert!(mask[2]);
@@ -715,9 +715,9 @@ mod tests {
         assert!(mask[4]);
         assert!(!mask[5]);
 
-        // A fence left open ends with the plugin file it is in.
-        let mask = descriptive_line_mask("```\nfenced\n// === next.js ===\ncode\n");
-        assert_eq!(mask, [true, true, false, false]);
+        // A plugin's content is source code: the same lines are all read.
+        let mask = descriptive_line_mask(content, ExtensionKind::Plugin);
+        assert!(mask.iter().all(|skipped| !skipped));
     }
 
     #[test]
