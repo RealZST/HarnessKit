@@ -6,6 +6,7 @@
 use std::collections::{HashMap, HashSet};
 
 use hk_core::models::{Extension, ExtensionKind};
+use hk_core::sanitize::is_windows_abs_path;
 
 /// One list row: every instance of the same logical extension across
 /// agents within one scope, with the desktop's aggregate field semantics.
@@ -38,9 +39,17 @@ impl<'a> ExtensionGroup<'a> {
             if command != first.name {
                 return command
                     .split(' ')
-                    .map(|token| match token.rsplit('/').next() {
-                        Some(last) if !last.is_empty() => last,
-                        _ => token,
+                    .map(|token| {
+                        // Windows drive/UNC paths also separate with `\`
+                        let last = if is_windows_abs_path(token) || token.starts_with("\\\\") {
+                            token.rsplit(['/', '\\']).next()
+                        } else {
+                            token.rsplit('/').next()
+                        };
+                        match last {
+                            Some(last) if !last.is_empty() => last,
+                            _ => token,
+                        }
                     })
                     .collect::<Vec<_>>()
                     .join(" ");
@@ -303,6 +312,19 @@ mod tests {
         let groups = build_groups(&extensions, ORDER);
         assert_eq!(groups.len(), 1);
         assert_eq!(groups[0].display_name(), "afplay Glass.aiff");
+    }
+
+    #[test]
+    fn windows_hook_command_paths_are_stripped_to_file_names() {
+        let extensions = vec![ext(
+            "a",
+            "hook",
+            r"Stop:*:C:\Users\me\.claude\hooks\notify.exe C:/Sounds/Glass.wav \\srv\share\done.wav",
+            None,
+            global(),
+        )];
+        let groups = build_groups(&extensions, ORDER);
+        assert_eq!(groups[0].display_name(), "notify.exe Glass.wav done.wav");
     }
 
     #[test]
