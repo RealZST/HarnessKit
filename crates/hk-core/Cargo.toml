@@ -13,6 +13,7 @@ uuid.workspace = true
 rusqlite = { version = "0.32", features = ["bundled"] }
 regex = "1"
 toml = "0.8"
+toml_edit = "0.22"
 dirs = "6"
 # Same canonicalizer as grok-build (its clippy.toml bans std::fs::canonicalize):
 # Grok plugin ids hash the dunce-canonical root, and \\?\ verbatim Windows

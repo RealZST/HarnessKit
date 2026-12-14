@@ -29,7 +29,7 @@ The `hk` command prints English. These docs are in English and Simplified Chines
 
 Only when you ask it to. HarnessKit reads your agents' files to show what's installed, and writes to them only when you install, update, enable, disable or delete something, or add a Kit to a project. Changes go into each agent's own files, which stay where they are. HarnessKit doesn't move them into its own storage or replace them with links, and anything you disable can be re-enabled. [See what changes on disk](/docs/how-it-works/in-place/).
 
-Disabling a skill adds `.disabled` to its file name, as in `SKILL.md.disabled`. Hermes is the exception: there HarnessKit adds the skill to the `skills.disabled` list in `~/.hermes/config.yaml`. Some edits rewrite a whole config file: Codex's and Grok Build's `config.toml`, for example, lose their comments. [Installing an MCP server](/docs/how-it-works/installing-an-mcp-server/#limitations) lists which files.
+Disabling a skill adds `.disabled` to its file name, as in `SKILL.md.disabled`. Hermes is the exception: there HarnessKit adds the skill to the `skills.disabled` list in `~/.hermes/config.yaml`. Some edits rewrite a whole config file: Hermes's `config.yaml`, for example, loses its comments. [Installing an MCP server](/docs/how-it-works/installing-an-mcp-server/#limitations) lists which files.
 
 ## Do my configs or API keys leave my computer?
 
