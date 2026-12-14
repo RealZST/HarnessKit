@@ -794,6 +794,21 @@ fn remove_string_from_array(table: &mut toml::Table, key: &str, value: &str) {
     set_string_array(table, key, &values);
 }
 
+/// The `[mcp_servers]` entry for `server_name`, stored under the name itself
+/// or, when the name needed escaping, under its sanitized form.
+fn toml_mcp_entry_mut<'a>(
+    table: &'a mut toml::Table,
+    server_name: &str,
+) -> Option<&'a mut toml::Table> {
+    let servers = table.get_mut("mcp_servers")?.as_table_mut()?;
+    let key = if servers.contains_key(server_name) {
+        server_name.to_string()
+    } else {
+        sanitize_mcp_name(server_name)
+    };
+    servers.get_mut(&key)?.as_table_mut()
+}
+
 fn apply_grok_user_mcp_enabled(table: &mut toml::Table, server_name: &str, enabled: bool) {
     let safe = sanitize_mcp_name(server_name);
     let mut disabled = toml_string_array(table, "disabled_mcp_servers");
@@ -804,15 +819,8 @@ fn apply_grok_user_mcp_enabled(table: &mut toml::Table, server_name: &str, enabl
     }
     set_string_array(table, "disabled_mcp_servers", &disabled);
 
-    if let Some(servers) = table.get_mut("mcp_servers").and_then(|v| v.as_table_mut()) {
-        let key = if servers.contains_key(server_name) {
-            server_name.to_string()
-        } else {
-            safe
-        };
-        if let Some(entry) = servers.get_mut(&key).and_then(|v| v.as_table_mut()) {
-            entry.insert("enabled".into(), toml::Value::Boolean(enabled));
-        }
+    if let Some(entry) = toml_mcp_entry_mut(table, server_name) {
+        entry.insert("enabled".into(), toml::Value::Boolean(enabled));
     }
 }
 
@@ -850,15 +858,8 @@ fn unstick_grok_project_mcp(path: &Path, server_name: &str) -> Result<(), HkErro
         return Ok(());
     }
     modify_toml_table(path, |table| {
-        if let Some(servers) = table.get_mut("mcp_servers").and_then(|v| v.as_table_mut()) {
-            let key = if servers.contains_key(server_name) {
-                server_name.to_string()
-            } else {
-                safe
-            };
-            if let Some(entry) = servers.get_mut(&key).and_then(|v| v.as_table_mut()) {
-                entry.insert("enabled".into(), toml::Value::Boolean(true));
-            }
+        if let Some(entry) = toml_mcp_entry_mut(table, server_name) {
+            entry.insert("enabled".into(), toml::Value::Boolean(true));
         }
         Ok(())
     })
@@ -2482,11 +2483,11 @@ pub fn restore_mcp_server(
 ) -> Result<(), HkError> {
     match format {
         McpFormat::Toml => {
-            // Transcode the saved JSON snapshot back to TOML wholesale. The
-            // snapshot is the raw on-disk table (read_mcp_server_config), so a
-            // generic conversion preserves every key — url, http_headers, and
-            // anything Codex adds later — where a field-by-field copy through
-            // McpServerEntry silently dropped unknown ones.
+            // Only reached for a server that an older HarnessKit disabled by
+            // removing it: Codex now toggles in place (set_codex_mcp_enabled).
+            // The snapshot is the raw on-disk table as JSON, so transcoding it
+            // back wholesale preserves every key — url, http_headers, and
+            // anything Codex adds later.
             let toml_val: toml::Value = serde_json::from_value(entry.clone())
                 .map_err(|e| HkError::ConfigCorrupted(format!("saved MCP snapshot: {e}")))?;
             upsert_mcp_server_toml(config_path, server_name, toml_val)
@@ -2692,22 +2693,10 @@ pub fn set_codex_mcp_enabled(
             config_path.display()
         )));
     }
-    let safe = sanitize_mcp_name(server_name);
     modify_toml_table(config_path, |doc| {
-        let entry = doc
-            .get_mut("mcp_servers")
-            .and_then(|v| v.as_table_mut())
-            .and_then(|servers| {
-                let key = if servers.contains_key(server_name) {
-                    server_name
-                } else {
-                    safe.as_str()
-                };
-                servers.get_mut(key).and_then(|v| v.as_table_mut())
-            })
-            .ok_or_else(|| {
-                HkError::NotFound(format!("MCP server '{server_name}' not found in config"))
-            })?;
+        let entry = toml_mcp_entry_mut(doc, server_name).ok_or_else(|| {
+            HkError::NotFound(format!("MCP server '{server_name}' not found in config"))
+        })?;
         entry.insert("enabled".into(), toml::Value::Boolean(enabled));
         Ok(())
     })
