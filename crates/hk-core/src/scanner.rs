@@ -1912,10 +1912,12 @@ fn infer_skill_permissions(content: &str) -> Vec<Permission> {
     // read/write files. If specific paths were found, list them; otherwise empty.
     perms.push(Permission::FileSystem { paths });
 
-    // Network: always scan, only add if domains found
+    // Network: always scan, only add if domains found. The local machine is
+    // not a remote party.
     let domains: Vec<String> = SKILL_URL_DOMAINS
         .captures_iter(content)
         .map(|c| c[1].to_string())
+        .filter(|domain| !matches!(domain.as_str(), "localhost" | "127.0.0.1" | "0.0.0.0"))
         .collect::<HashSet<_>>()
         .into_iter()
         .collect();
@@ -4033,7 +4035,7 @@ mod config_tests {
         std::fs::create_dir_all(tmp.path().join("hooks")).unwrap();
         std::fs::write(
             tmp.path().join("hooks/run.js"),
-            "fetch('https://example.com');",
+            "fetch('https://example.com'); fetch('http://localhost:3000');",
         )
         .unwrap();
         let perms = infer_plugin_permissions(tmp.path());
@@ -4041,7 +4043,7 @@ mod config_tests {
             perms.iter().any(
                 |p| matches!(p, Permission::Network { domains } if domains == &["example.com"])
             ),
-            "the script in the subfolder is read: {perms:?}"
+            "the script is read and the local machine is not a network domain: {perms:?}"
         );
     }
 
