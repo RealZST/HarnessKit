@@ -44,7 +44,19 @@ fn build_update_args(skill_name: &str, scope: &ConfigScope) -> Vec<String> {
 
 /// The launchers tried in order: a `skills` binary on PATH, else `npx --yes
 /// skills` (which fetches it on demand).
-const LAUNCHERS: [(&str, &[&str]); 2] = [("skills", &[]), ("npx", &["--yes", "skills"])];
+#[cfg(not(windows))]
+const LAUNCHERS: &[(&str, &[&str])] = &[("skills", &[]), ("npx", &["--yes", "skills"])];
+
+/// On Windows npm installs both as `.cmd` shims, and `Command` only appends
+/// `.exe` when it searches PATH, so the shim has to be named in full. The bare
+/// names stay for installs that do ship an `.exe` (Volta, Bun).
+#[cfg(windows)]
+const LAUNCHERS: &[(&str, &[&str])] = &[
+    ("skills.cmd", &[]),
+    ("skills", &[]),
+    ("npx.cmd", &["--yes", "skills"]),
+    ("npx", &["--yes", "skills"]),
+];
 
 /// Run the `skills` CLI with `args` via the first available launcher. Returns
 /// `Ok(true)` when a launcher ran and exited 0, `Ok(false)` when NO launcher is
@@ -56,7 +68,7 @@ const LAUNCHERS: [(&str, &[&str]); 2] = [("skills", &[]), ("npx", &["--yes", "sk
 /// launch/IO failures, not "the update did nothing". HarnessKit's follow-up
 /// rescan is the source of truth for what actually changed on disk.
 fn run(args: &[String]) -> Result<bool, HkError> {
-    run_with(&LAUNCHERS, args)
+    run_with(LAUNCHERS, args)
 }
 
 /// [`run`] with an injectable launcher list, so the launch/fallback control flow
@@ -114,11 +126,11 @@ mod tests {
         // First launcher missing, second present and exits 0 → Ok(true).
         #[cfg(unix)]
         let launchers: [(&str, &[&str]); 2] = [("hk-no-such-binary-xyz", &[]), ("true", &[])];
+        // On Windows the present one is npm's real `.cmd` shim, the form the
+        // `skills` CLI and `npx` are installed in.
         #[cfg(windows)]
-        let launchers: [(&str, &[&str]); 2] = [
-            ("hk-no-such-binary-xyz", &[]),
-            ("cmd", &["/c", "exit", "0"]),
-        ];
+        let launchers: [(&str, &[&str]); 2] =
+            [("hk-no-such-binary-xyz", &[]), ("npx.cmd", &["--version"])];
         assert!(run_with(&launchers, &[]).unwrap());
     }
 

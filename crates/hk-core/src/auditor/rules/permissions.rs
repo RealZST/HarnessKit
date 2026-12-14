@@ -124,10 +124,12 @@ impl AuditRule for PermissionCombinationRisk {
             .permissions
             .iter()
             .any(|p| matches!(p, Permission::Env { .. }));
+        // A Shell permission without commands is the default every plugin
+        // gets for being able to run code; it says nothing about this one.
         let has_shell = input
             .permissions
             .iter()
-            .any(|p| matches!(p, Permission::Shell { .. }));
+            .any(|p| matches!(p, Permission::Shell { commands } if !commands.is_empty()));
 
         if !has_network && !has_env && !has_shell {
             return vec![];
@@ -203,5 +205,24 @@ mod tests {
         input.source.origin = SourceOrigin::Git;
         input.source.url = Some("https://github.com/user/repo".into());
         assert!(rule.check(&input).is_empty());
+    }
+
+    #[test]
+    fn test_shell_and_network_needs_an_actual_shell_command() {
+        let rule = PermissionCombinationRisk;
+        let network = Permission::Network {
+            domains: vec!["example.com".into()],
+        };
+        let mut input = skill_input("see https://example.com");
+        input.permissions = vec![Permission::Shell { commands: vec![] }, network.clone()];
+        assert!(rule.check(&input).is_empty());
+
+        input.permissions = vec![
+            Permission::Shell {
+                commands: vec!["curl".into()],
+            },
+            network,
+        ];
+        assert_eq!(rule.check(&input).len(), 1);
     }
 }

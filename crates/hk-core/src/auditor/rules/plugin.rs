@@ -22,15 +22,25 @@ impl AuditRule for PluginSourceTrust {
 
         let has_manifest = if !input.file_path.is_empty() {
             let path = std::path::Path::new(&input.file_path);
-            path.join("plugin.json").exists()
-                || path.join("package.json").exists()
-                || path.join(".cursor-plugin").exists()
-                || path.join(".codex-plugin").exists()
+            [
+                "plugin.json",
+                "package.json",
+                ".claude-plugin",
+                ".cursor-plugin",
+                ".codex-plugin",
+                ".plugin",
+                ".github/plugin",
+            ]
+            .iter()
+            .any(|manifest| path.join(manifest).exists())
         } else {
             false
         };
 
-        if !has_manifest && !input.file_path.is_empty() {
+        // A plugin whose source the agent's own registry records needs no
+        // manifest: a Claude Code marketplace entry can be the whole
+        // definition (https://code.claude.com/docs/en/plugins-reference).
+        if !has_manifest && !input.file_path.is_empty() && !input.source.from_manifest {
             findings.push(AuditFinding {
                 rule_id: self.id().into(),
                 severity: Severity::Low,
@@ -112,6 +122,23 @@ mod tests {
     use crate::models::{ExtensionKind, Severity};
 
     use crate::auditor::rules::test_support::skill_input;
+
+    #[test]
+    fn test_plugin_manifest_is_expected_only_without_a_registry_record() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut input = skill_input("");
+        input.kind = ExtensionKind::Plugin;
+        input.source.url = Some("https://github.com/owner/repo".into());
+        input.file_path = dir.path().to_string_lossy().into_owned();
+        assert_eq!(PluginSourceTrust.check(&input).len(), 1);
+
+        input.source.from_manifest = true;
+        assert!(PluginSourceTrust.check(&input).is_empty());
+
+        input.source.from_manifest = false;
+        std::fs::create_dir(dir.path().join(".claude-plugin")).unwrap();
+        assert!(PluginSourceTrust.check(&input).is_empty());
+    }
 
     #[test]
     fn test_plugin_lifecycle_script_with_network_medium() {
