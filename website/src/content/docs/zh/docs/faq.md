@@ -29,7 +29,7 @@ description: 关于 HarnessKit、它存储的数据以及运行环境的常见�
 
 只在你执行操作时才会。HarnessKit 平时只读取各 agent 的文件，用于显示已安装的内容；只有在你安装、更新、启用、禁用或删除内容，或将工具集添加到项目时，才会写入。修改直接写入各 agent 自己的文件，文件保留在原位置，不会移入 HarnessKit 自己的存储，也不会替换为链接。禁用的内容也可以随时重新启用。[了解磁盘上会有哪些改动](/zh/docs/how-it-works/in-place/)。
 
-禁用 skill 时，HarnessKit 会在其文件名后加上 `.disabled`，例如 `SKILL.md.disabled`。Hermes 例外：HarnessKit 会把该 skill 加入 `~/.hermes/config.yaml` 的 `skills.disabled` 列表。有些写入会重写整个配置文件，例如 Codex 和 Grok Build 的 `config.toml` 会丢失注释，涉及哪些文件请参阅[安装 MCP server](/zh/docs/how-it-works/installing-an-mcp-server/#局限)。
+禁用 skill 时，HarnessKit 会在其文件名后加上 `.disabled`，例如 `SKILL.md.disabled`。Hermes 例外：HarnessKit 会把该 skill 加入 `~/.hermes/config.yaml` 的 `skills.disabled` 列表。有些写入会重写整个配置文件，例如 Hermes 的 `config.yaml` 会丢失注释，涉及哪些文件请参阅[安装 MCP server](/zh/docs/how-it-works/installing-an-mcp-server/#局限)。
 
 ## 我的配置和 API key 会被上传吗？
 
