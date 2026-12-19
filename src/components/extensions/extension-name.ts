@@ -14,7 +14,11 @@ export function extensionDisplayName(
       const cmd = parts.slice(2).join(":");
       return cmd
         .split(" ")
-        .map((t) => t.split("/").pop() || t)
+        .map((t) => {
+          // Windows drive/UNC paths also separate with a backslash
+          const sep = /^([A-Za-z]:[\\/]|\\\\)/.test(t) ? /[\\/]/ : "/";
+          return t.split(sep).pop() || t;
+        })
         .join(" ");
     }
   }
