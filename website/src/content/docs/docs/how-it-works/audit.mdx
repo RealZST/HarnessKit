@@ -40,7 +40,7 @@ The text rules look for:
 
 - **Prompt Injection** checks skills and plugins for "ignore previous instructions", "disregard previous", "you are now a", "new system prompt", "override system prompt" and `[SYSTEM]`.
 - **Remote Code Execution** looks for `curl` or `wget` piped into a shell, a `curl` download to `/tmp/` that is then run, `base64 -d` piped onward, and `eval(`.
-- **Credential Theft** looks for `~/.ssh` keys, `known_hosts` and `config`, `.env`, `.netrc`, `.pgpass` and cloud credential files. It is Critical when the text also sends data out.
+- **Credential Theft** looks for `~/.ssh` keys, `known_hosts` and `config`, and for lines that read `.env`, `.netrc`, `.pgpass` or a cloud credential file. It is Critical when the text also sends data out.
 - **Plaintext Secrets** looks for words that start with `sk-`, `ghp_`, `gho_`, `AKIA`, `xoxb-` or `xoxp-`, in text and in MCP environment and header values.
 - **Safety Bypass** looks for `--no-verify`, `--force`, `--yes`, `allowedTools: "*"`, and sentences about skipping or bypassing a confirmation.
 
@@ -54,7 +54,7 @@ HarnessKit infers five kinds of access during a scan. They are labels to review,
 - **Database.** Mentions of PostgreSQL, MySQL, MariaDB, SQLite, MongoDB or Redis.
 - **Environment.** MCP servers only: the names of environment variables and headers, never the values.
 
-For a plugin, HarnessKit reads the script and `.json` files at the top of its folder, not its subfolders, and every plugin shows Shell and File System. A CLI combines its binary's known API domains and credential file with its child skills' and MCP servers' permissions.
+For a plugin, HarnessKit reads the script and `.json` files in its folder and subfolders, up to 2 MB, and every plugin shows Shell and File System. A CLI combines its binary's known API domains and credential file with its child skills' and MCP servers' permissions.
 
 :::tip[Why we built it this way]
 **Local pattern rules, nothing uploaded.** The rules are regular expressions and simple checks that run on your machine, so nothing leaves it and audits work offline. We rejected a cloud analysis service. It could judge intent, but it would need your skills, configs and secrets. The cost is precision: patterns flag harmless text that looks risky and miss risky code they don't describe.
@@ -63,10 +63,10 @@ For a plugin, HarnessKit reads the script and `.json` files at the top of its fo
 ## Limitations
 
 :::caution[Limitations]
-- **Patterns over-flag.** Permission Combination Risk costs 15 points whenever the inferred permissions pair network with shell or environment. That covers every `npx` or `uvx` MCP server, a remote MCP server with headers, and a skill with a shell code block and a link. Safety Bypass matches ordinary sentences about skipping a prompt, and scores a hook command with `--yes` or `--force` as Critical. In JavaScript, `process.env` matches the `.env` pattern and `async ` matches the netcat pattern, so ordinary code can score Critical under Credential Theft.
+- **Patterns over-flag.** Permission Combination Risk costs 15 points whenever the inferred permissions pair network with shell or environment. That covers every `npx` or `uvx` MCP server, a remote MCP server with headers, and a skill with a shell code block and a link. Safety Bypass matches ordinary sentences about skipping a prompt, and scores a hook command with `--yes` or `--force` as Critical.
 - **Patterns miss things.** `npx … server-filesystem /Users/me` is not flagged as broad access. Plaintext Secrets matches only whole words that start with a listed prefix, so it misses `KEY=sk-…`, `sk-proj-` keys and `github_pat_` tokens. Hidden characters are removed silently, so hiding text is not itself flagged. Treat a score as a pointer, not a verdict.
 - **Skills are read only in part.** Only `SKILL.md` is read, not the folder's scripts or other files. The text rules skip fenced code blocks and lines that start with `>`, so a `curl … | sh` in a code block goes unflagged, though an agent may run it.
-- **Plugins are mostly unread.** A Claude Code plugin's `skills/`, `hooks/` and `commands/` folders are not scanned. Plugin Lifecycle Scripts never sees `package.json`, because the rules skip `.json` files. Plugin Source Trust accepts only a `plugin.json`, `package.json`, `.cursor-plugin/` or `.codex-plugin/` at the top of the plugin's folder. Others, such as a Gemini CLI extension, a Hermes plugin, a single-file plugin or a Claude Code plugin without `package.json`, get a Low "no manifest" finding.
+- **Plugins are read only in part.** The rules read a plugin's script files, up to 2 MB, and not its Markdown, such as the skills and commands it carries. A plugin with no manifest file at the top of its folder gets a Low "no manifest" finding, unless its agent's own registry records where it came from.
 - **Project skills and MCP servers are scored without their content.** The audit reads skill text and MCP entries only from global locations.
 - **Most CLI checks cannot fire today.** CLI Permission Scope and CLI Aggregate Risk read child-skill permissions that are never filled in. CLI Network Access needs more API domains than any built-in CLI has. CLI Binary Source knows only npm, pip, cargo and Homebrew installs, so it never reports curl or wget.
 - **Many findings have no line number.** Rules that check config fields or whole files name only the file, and MCP, hook and CLI findings name the extension.

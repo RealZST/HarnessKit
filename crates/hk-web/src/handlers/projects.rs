@@ -33,48 +33,7 @@ pub async fn add_project(
     State(state): State<WebState>,
     Json(params): Json<AddProjectParams>,
 ) -> Result<Project> {
-    blocking(move || {
-        // Canonicalize to prevent duplicates via symlinks/relative paths
-        let project_path = std::path::Path::new(&params.path)
-            .canonicalize()
-            .map_err(|e| hk_core::HkError::CommandFailed(format!("Invalid path: {}", e)))?;
-        let project_path = super::normalize(&project_path);
-        let path = project_path.to_string_lossy().to_string();
-
-        // Validate the path contains project markers for any supported agent.
-        // Each adapter declares its own markers via project_markers() — see
-        // scanner::is_project_dir.
-        if !scanner::is_project_dir(&project_path) {
-            return Err(hk_core::HkError::Validation(
-                "Directory does not contain any recognized agent configuration".into(),
-            ));
-        }
-
-        // Check for duplicate before insert
-        let store = state.store.lock();
-        let existing = store.list_projects()?;
-        if existing.iter().any(|p| p.path == path) {
-            return Err(hk_core::HkError::Conflict("Project already added".into()));
-        }
-
-        let id = format!("proj-{:016x}", scanner::fnv1a(path.as_bytes()));
-        let name = project_path
-            .file_name()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .to_string();
-
-        let project = Project {
-            id,
-            name,
-            path,
-            created_at: chrono::Utc::now(),
-            exists: true,
-        };
-        store.insert_project(&project)?;
-        Ok(project)
-    })
-    .await
+    blocking(move || hk_core::service::add_project(&state.store.lock(), &params.path)).await
 }
 
 #[derive(Deserialize)]

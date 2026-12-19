@@ -121,7 +121,7 @@ The summary lists what failed, with the error, and how many were skipped or not 
 
 :::caution[Overwrite]
 - Every install uses the row's most recently modified copy, and Overwrite replaces the other copies with it. HarnessKit judges that by the modification time of the skill's folder, or of the whole config file for an MCP server. Editing `SKILL.md` doesn't always change the folder's time. Claude Code's `~/.claude.json` changes every session, so its copy often looks newest. Check which copy is current before you overwrite.
-- Overwriting a skill copies the new files into the old folder. Files that only the old copy had are left in place. To replace a skill completely, delete the old copy before you install.
+- Overwriting a skill replaces what the old folder holds. Files that only the old copy had are removed.
 :::
 
 ## Delete
