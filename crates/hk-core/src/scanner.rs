@@ -1538,8 +1538,7 @@ pub fn discover_projects(root: &Path, max_depth: usize) -> Vec<DiscoveredProject
 /// Each adapter declares its own `project_markers` (see
 /// [`adapter::AgentAdapter::project_markers`]); we consider the directory a
 /// project as soon as one adapter's marker matches. Used by both project
-/// discovery (`discover_projects`) and the `add_project` validation in
-/// hk-desktop / hk-web.
+/// discovery (`discover_projects`) and [`crate::service::add_project`].
 pub fn is_project_dir(dir: &Path) -> bool {
     crate::adapter::all_adapters().iter().any(|a| {
         a.project_markers().iter().any(|m| match m {

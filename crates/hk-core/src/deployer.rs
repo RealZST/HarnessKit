@@ -17,7 +17,7 @@ pub fn deploy_skill(source_path: &Path, target_skill_dir: &Path) -> Result<Strin
             .to_string_lossy()
             .to_string();
         let dest = target_skill_dir.join(&dir_name);
-        copy_dir_recursive(source_path, &dest)?;
+        mirror_dir(source_path, &dest)?;
         Ok(dir_name)
     } else {
         let file_name = source_path
@@ -29,6 +29,41 @@ pub fn deploy_skill(source_path: &Path, target_skill_dir: &Path) -> Result<Strin
         std::fs::copy(source_path, &dest)?;
         Ok(file_name)
     }
+}
+
+/// Make `dst` hold what `src` holds: whatever `src` no longer has is removed
+/// from `dst`, then the files are copied over. `dst` itself is kept, so a
+/// skill folder that is a link stays one. Symlinks and `.git` are left alone
+/// on both sides.
+pub(crate) fn mirror_dir(src: &Path, dst: &Path) -> Result<(), HkError> {
+    if dst.is_dir() {
+        remove_entries_missing_from(src, dst)?;
+    }
+    copy_dir_recursive(src, dst)
+}
+
+fn remove_entries_missing_from(src: &Path, dst: &Path) -> Result<(), HkError> {
+    for entry in std::fs::read_dir(dst)?.flatten() {
+        let dst_path = entry.path();
+        let file_type = std::fs::symlink_metadata(&dst_path)?.file_type();
+        if file_type.is_symlink() || entry.file_name() == ".git" {
+            continue;
+        }
+        let src_path = src.join(entry.file_name());
+        let src_type = std::fs::symlink_metadata(&src_path)
+            .ok()
+            .map(|meta| meta.file_type());
+        if file_type.is_dir() {
+            if src_type.is_some_and(|t| t.is_dir()) {
+                remove_entries_missing_from(&src_path, &dst_path)?;
+            } else {
+                std::fs::remove_dir_all(&dst_path)?;
+            }
+        } else if !src_type.is_some_and(|t| t.is_file()) {
+            std::fs::remove_file(&dst_path)?;
+        }
+    }
+    Ok(())
 }
 
 fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), HkError> {

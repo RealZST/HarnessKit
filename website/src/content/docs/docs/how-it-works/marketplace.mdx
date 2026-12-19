@@ -70,7 +70,7 @@ Each install records how it was made, `marketplace`, `git` or `local`, which `hk
 :::caution[Limitations]
 - **Install counts mix sources.** The default skill list shows Smithery activations, skill search shows skills.sh installs, and the MCP tab shows Smithery use counts. All three are labelled "installs", so compare counts only within one list.
 - **A default-list skill can install a different skill.** HarnessKit searches skills.sh by the skill's name. If no result matches both name and repository, it takes another skill from the same repository, or else a same-named skill from another repository. The preview can still show Smithery's copy. After you install, open the skill on the Extensions page and check the source repository next to **Enabled**.
-- **An existing same-named skill goes unrecognised.** If an agent has a skill with that name from another source, or with none, the listing shows it as not installed. Installing copies the files over that folder: same-named files are replaced, old extra files stay, and the message says "updated". Before you install, search the Extensions page for that name.
+- **An existing same-named skill goes unrecognised.** If an agent has a skill with that name from another source, or with none, the listing shows it as not installed. Installing replaces what that folder holds, and the message says "updated". Before you install, search the Extensions page for that name.
 - **MCP servers and CLIs get less.** Neither installs from the Marketplace nor shows third-party audit scores. HarnessKit never runs a registry entry's install command.
 :::
 

@@ -2,7 +2,7 @@
 //! or the Marketplace.
 
 use crate::{
-    HkError,
+    HkError, deployer,
     manager::{self, InstallResult},
     marketplace,
     models::*,
@@ -312,8 +312,14 @@ pub fn update_extension(store: &Mutex<Store>, id: &str) -> Result<InstallResult,
             continue;
         }
         // Into the folder the skill was installed as, which need not be
-        // named like its folder in the repository.
-        manager::copy_dir_contents(&skill_source, skill_dir)?;
+        // named like its folder in the repository. A disabled skill stays
+        // disabled.
+        let disabled_marker = skill_dir.join("SKILL.md.disabled");
+        let was_disabled = disabled_marker.is_file();
+        deployer::mirror_dir(&skill_source, skill_dir)?;
+        if was_disabled {
+            std::fs::rename(skill_dir.join("SKILL.md"), disabled_marker)?;
+        }
     }
 
     {
@@ -365,6 +371,28 @@ mod tests {
         assert!(updated.was_update);
         assert!(fx.installed("alpha").join("notes.md").exists());
         assert!(matches!(status().1, UpdateStatus::UpToDate { .. }));
+
+        // A file renamed upstream does not stay behind under its old name,
+        // and updating a disabled skill does not enable it.
+        std::fs::rename(
+            upstream.join("skills/alpha/notes.md"),
+            upstream.join("skills/alpha/guide.md"),
+        )
+        .unwrap();
+        commit_all(&upstream, false);
+        let installed = fx.installed("alpha");
+        std::fs::rename(
+            installed.join("SKILL.md"),
+            installed.join("SKILL.md.disabled"),
+        )
+        .unwrap();
+        update_extension(&fx.store, &id).unwrap();
+        let mut files: Vec<_> = std::fs::read_dir(&installed)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        files.sort();
+        assert_eq!(files, ["SKILL.md.disabled", "guide.md"]);
 
         std::fs::remove_dir_all(upstream.join("skills/alpha")).unwrap();
         write_skill(&upstream, "beta");

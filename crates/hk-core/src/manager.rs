@@ -1029,7 +1029,7 @@ fn resolve_and_copy_skill(
                 })?;
                 let dest = target_dir.join(&name);
                 let was_update = dest.is_dir();
-                copy_dir_contents(candidate, &dest)?;
+                deployer::mirror_dir(candidate, &dest)?;
                 return Ok(InstallResult {
                     name,
                     was_update,
@@ -1078,7 +1078,7 @@ fn resolve_and_copy_skill(
                 })?;
                 let dest = target_dir.join(&name);
                 let was_update = dest.is_dir();
-                copy_dir_contents(clone_dir, &dest)?;
+                deployer::mirror_dir(clone_dir, &dest)?;
                 return Ok(InstallResult {
                     name,
                     was_update,
@@ -1101,7 +1101,7 @@ fn resolve_and_copy_skill(
             })?;
             let dest = target_dir.join(&name);
             let was_update = dest.is_dir();
-            copy_dir_contents(&found, &dest)?;
+            deployer::mirror_dir(&found, &dest)?;
             return Ok(InstallResult {
                 name,
                 was_update,
@@ -1127,7 +1127,7 @@ fn resolve_and_copy_skill(
         })?;
         let dest = target_dir.join(&name);
         let was_update = dest.is_dir();
-        copy_dir_contents(clone_dir, &dest)?;
+        deployer::mirror_dir(clone_dir, &dest)?;
         return Ok(InstallResult {
             name,
             was_update,
@@ -1155,7 +1155,7 @@ fn resolve_and_copy_skill(
                 })?;
                 let dest = target_dir.join(&name);
                 let was_update = dest.is_dir();
-                copy_dir_contents(&p, &dest)?;
+                deployer::mirror_dir(&p, &dest)?;
                 return Ok(InstallResult {
                     name,
                     was_update,
@@ -1371,40 +1371,6 @@ fn repo_name_from_url(url: &str) -> String {
         .strip_suffix(".git")
         .unwrap_or(url.rsplit('/').next().unwrap_or("unknown"))
         .to_string()
-}
-
-pub(crate) fn copy_dir_contents(src: &Path, dst: &Path) -> Result<(), HkError> {
-    std::fs::create_dir_all(dst)?;
-    for entry in std::fs::read_dir(src)?.flatten() {
-        let src_path = entry.path();
-        let dst_path = dst.join(entry.file_name());
-        // TOCTOU-safe symlink check: use symlink_metadata (lstat) instead of
-        // following symlinks. Re-check right before the copy to close the race
-        // window between readdir and the actual file operation.
-        let meta = match std::fs::symlink_metadata(&src_path) {
-            Ok(m) => m,
-            Err(e) => {
-                eprintln!(
-                    "[hk] warning: cannot read metadata for {}: {e}",
-                    src_path.display()
-                );
-                continue;
-            }
-        };
-        if meta.file_type().is_symlink() {
-            eprintln!("[hk] warning: skipping symlink: {}", src_path.display());
-            continue;
-        }
-        if meta.file_type().is_dir() {
-            if entry.file_name() == ".git" {
-                continue;
-            }
-            copy_dir_contents(&src_path, &dst_path)?;
-        } else {
-            std::fs::copy(&src_path, &dst_path)?;
-        }
-    }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -2231,31 +2197,6 @@ mod tests {
             UpdateStatus::UpToDate { remote_hash } => assert_eq!(remote_hash, hash2),
             other => panic!("Step 4: expected UpToDate after update, got {:?}", other),
         }
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn test_copy_dir_contents_skips_symlinks_with_recheck() {
-        // Verify copy_dir_contents uses symlink_metadata to skip symlinks,
-        // closing the TOCTOU gap between readdir and copy.
-        let src = TempDir::new().unwrap();
-        std::fs::write(src.path().join("SKILL.md"), "# Test").unwrap();
-        std::fs::write(src.path().join("helper.py"), "pass").unwrap();
-
-        // Create a symlink to an outside file
-        let outside = TempDir::new().unwrap();
-        std::fs::write(outside.path().join("secret"), "TOP SECRET").unwrap();
-        std::os::unix::fs::symlink(outside.path().join("secret"), src.path().join("stolen"))
-            .unwrap();
-
-        let dst = TempDir::new().unwrap();
-        let dst_dir = dst.path().join("result");
-        copy_dir_contents(src.path(), &dst_dir).unwrap();
-
-        assert!(dst_dir.join("SKILL.md").exists());
-        assert!(dst_dir.join("helper.py").exists());
-        // Symlink should NOT be copied
-        assert!(!dst_dir.join("stolen").exists());
     }
 
     // -----------------------------------------------------------------------

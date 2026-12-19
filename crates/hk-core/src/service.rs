@@ -452,6 +452,42 @@ pub fn same_scope(a: &ConfigScope, b: &ConfigScope) -> bool {
     }
 }
 
+/// Register the directory at `path` as a project.
+///
+/// The path is canonicalized so that a symlink or a relative path cannot
+/// register one folder twice. `dunce` keeps it in the form the user knows:
+/// `std::fs::canonicalize` would return a `\\?\` verbatim path on Windows.
+pub fn add_project(store: &Store, path: &str) -> Result<Project, HkError> {
+    let project_path = dunce::canonicalize(path)
+        .map_err(|e| HkError::CommandFailed(format!("Invalid path: {}", e)))?;
+    if !scanner::is_project_dir(&project_path) {
+        return Err(HkError::Validation(
+            "Directory does not contain any recognized agent configuration".into(),
+        ));
+    }
+    if store
+        .list_projects()?
+        .iter()
+        .any(|p| paths_equal(std::path::Path::new(&p.path), &project_path))
+    {
+        return Err(HkError::Conflict("Project already added".into()));
+    }
+    let path = project_path.to_string_lossy().to_string();
+    let project = Project {
+        id: format!("proj-{:016x}", scanner::fnv1a(path.as_bytes())),
+        name: project_path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_string(),
+        path,
+        created_at: chrono::Utc::now(),
+        exists: true,
+    };
+    store.insert_project(&project)?;
+    Ok(project)
+}
+
 /// Full audit of all extensions — scans skill content, MCP server info, hooks, plugins,
 /// and CLIs, then runs the auditor's rule engine and persists results.
 ///
@@ -1635,6 +1671,24 @@ mod tests {
             cli_meta: None,
             mcp_transport: None,
         }
+    }
+
+    #[test]
+    fn a_project_is_registered_once_under_the_path_the_user_knows() {
+        let (store, dir) = test_store();
+        let root = dir.path().join("demo");
+        std::fs::create_dir_all(root.join(".claude")).unwrap();
+
+        let project = add_project(&store, &root.to_string_lossy()).unwrap();
+        assert_eq!(project.name, "demo");
+        // `std::fs::canonicalize` would give a `\\?\` verbatim path on Windows.
+        assert!(!project.path.starts_with(r"\\?\"));
+
+        let same_folder = root.join(".claude").join("..");
+        assert!(matches!(
+            add_project(&store, &same_folder.to_string_lossy()),
+            Err(HkError::Conflict(_))
+        ));
     }
 
     fn meta() -> InstallMeta {
