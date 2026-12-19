@@ -153,6 +153,14 @@ impl Store {
         )?;
         Ok(())
     }
+    /// Record the commit an installed extension is at.
+    pub fn set_install_revision(&self, id: &str, revision: &str) -> Result<(), HkError> {
+        self.conn.execute(
+            "UPDATE extensions SET install_revision = ?1 WHERE id = ?2",
+            params![revision, id],
+        )?;
+        Ok(())
+    }
     /// Update remote revision check state for an extension.
     pub fn update_check_state(
         &self,

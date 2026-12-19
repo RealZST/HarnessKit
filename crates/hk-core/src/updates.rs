@@ -150,8 +150,8 @@ pub fn check_updates(store: &Mutex<Store>) -> Result<Vec<(String, UpdateStatus)>
         })
         .collect();
 
-    // A skill with a subpath, or bound by hand, may be gone from a repository
-    // that still has new commits. Clone each such repository once to tell.
+    // A new commit in a repository of several skills need not touch this one,
+    // and may have removed it. Clone each such repository once to tell.
     let mut by_url: std::collections::HashMap<String, Vec<usize>> = Default::default();
     for (idx, (_, _, meta, status)) in statuses.iter().enumerate() {
         if matches!(status, UpdateStatus::UpdateAvailable { .. })
@@ -171,10 +171,24 @@ pub fn check_updates(store: &Mutex<Store>) -> Result<Vec<(String, UpdateStatus)>
             continue;
         }
         for &idx in indices {
-            let name = &statuses[idx].1;
-            if manager::find_skill_in_repo(&clone_path, name).is_none() {
+            let (id, name, meta, status) = &mut statuses[idx];
+            let Some(skill_dir) = manager::find_skill_in_repo(&clone_path, name) else {
                 eprintln!("[hk] Skill '{}' no longer exists in repository", name);
-                statuses[idx].3 = UpdateStatus::RemovedFromRepo;
+                *status = UpdateStatus::RemovedFromRepo;
+                continue;
+            };
+            if let UpdateStatus::UpdateAvailable { remote_hash } = status
+                && let Some(installed) = meta.revision.as_deref()
+                && !manager::skill_changed_since(&clone_path, &skill_dir, installed)
+            {
+                // What is installed is also what the newest commit holds, so
+                // the skill is at that commit.
+                if let Err(e) = store.lock().set_install_revision(id, remote_hash) {
+                    eprintln!("[hk] warning: {e}");
+                }
+                *status = UpdateStatus::UpToDate {
+                    remote_hash: remote_hash.clone(),
+                };
             }
         }
     }
@@ -394,8 +408,19 @@ mod tests {
         files.sort();
         assert_eq!(files, ["SKILL.md.disabled", "guide.md"]);
 
-        std::fs::remove_dir_all(upstream.join("skills/alpha")).unwrap();
+        // A commit that touches only another skill is not an update for this one.
         write_skill(&upstream, "beta");
+        commit_all(&upstream, false);
+        assert!(matches!(status().1, UpdateStatus::UpToDate { .. }));
+        assert!(matches!(
+            cached_update_statuses(&fx.store.lock())
+                .unwrap()
+                .remove(0)
+                .1,
+            UpdateStatus::UpToDate { .. }
+        ));
+
+        std::fs::remove_dir_all(upstream.join("skills/alpha")).unwrap();
         commit_all(&upstream, false);
         assert!(matches!(status().1, UpdateStatus::RemovedFromRepo));
     }
