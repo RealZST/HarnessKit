@@ -66,6 +66,34 @@ fn remove_entries_missing_from(src: &Path, dst: &Path) -> Result<(), HkError> {
     Ok(())
 }
 
+/// Whether `dst` already holds what [`mirror_dir`] would leave in it. Line
+/// endings are not compared: a checkout on Windows has CRLF where the same
+/// file, copied there by another tool, has LF.
+pub(crate) fn holds_same_files(src: &Path, dst: &Path) -> bool {
+    let (src_files, dst_files) = (mirrored_files(src), mirrored_files(dst));
+    src_files == dst_files
+        && src_files.iter().all(|file| {
+            let read = |dir: &Path| std::fs::read(dir.join(file)).map(without_carriage_returns);
+            matches!((read(src), read(dst)), (Ok(a), Ok(b)) if a == b)
+        })
+}
+
+/// The files of `dir` that [`mirror_dir`] deals with, by their path inside it.
+fn mirrored_files(dir: &Path) -> std::collections::BTreeSet<PathBuf> {
+    walkdir::WalkDir::new(dir)
+        .into_iter()
+        .filter_entry(|entry| entry.file_name() != ".git")
+        .flatten()
+        .filter(|entry| entry.file_type().is_file())
+        .filter_map(|entry| entry.path().strip_prefix(dir).ok().map(Path::to_path_buf))
+        .collect()
+}
+
+fn without_carriage_returns(mut bytes: Vec<u8>) -> Vec<u8> {
+    bytes.retain(|byte| *byte != b'\r');
+    bytes
+}
+
 fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), HkError> {
     std::fs::create_dir_all(dst)?;
     for entry in std::fs::read_dir(src)?.flatten() {

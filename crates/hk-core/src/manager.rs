@@ -954,8 +954,8 @@ pub fn check_update_with_cache(
                     UpdateStatus::UpToDate { remote_hash }
                 }
                 _ => {
-                    // No local revision (e.g. pre-existing skill matched via marketplace)
-                    // or revision differs — treat as update available
+                    // No recorded commit, or another one: an update as far as
+                    // commits tell. `updates::check_updates` looks closer.
                     UpdateStatus::UpdateAvailable { remote_hash }
                 }
             }

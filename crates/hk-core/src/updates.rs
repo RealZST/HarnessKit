@@ -10,6 +10,17 @@ use crate::{
     store::Store,
 };
 use parking_lot::Mutex;
+use std::path::Path;
+
+/// The folder of the skill whose `SKILL.md` is at `source_path`. A skill kept
+/// as one loose file has no folder of its own.
+fn skill_folder(source_path: &str) -> Option<&Path> {
+    let path = Path::new(source_path);
+    path.file_name()
+        .is_some_and(|name| name.to_string_lossy().starts_with("SKILL.md"))
+        .then(|| path.parent())
+        .flatten()
+}
 
 /// The update status each skill was left with by the last check.
 pub fn cached_update_statuses(store: &Store) -> Result<Vec<(String, UpdateStatus)>, HkError> {
@@ -38,7 +49,8 @@ pub fn cached_update_statuses(store: &Store) -> Result<Vec<(String, UpdateStatus
                 }
             }
             (None, Some(remote)) => {
-                // No local revision (pre-existing skill) — treat as update available
+                // No recorded commit, and the check did not find the files to be
+                // the repository's.
                 UpdateStatus::UpdateAvailable {
                     remote_hash: remote.to_string(),
                 }
@@ -108,7 +120,7 @@ pub fn link_to_marketplace(store: &Mutex<Store>, unlinked: &[(String, String)]) 
 /// Skills with no recorded source are first linked to the Marketplace by name.
 pub fn check_updates(store: &Mutex<Store>) -> Result<Vec<(String, UpdateStatus)>, HkError> {
     // Read all extensions and release the lock before doing slow network calls
-    type Updatable = Vec<(String, String, InstallMeta)>; // (id, name, meta)
+    type Updatable = Vec<(String, String, InstallMeta, Option<String>)>; // (id, name, meta, source_path)
     type Unlinked = Vec<(String, String)>;
     let (updatable, unlinked): (Updatable, Unlinked) = {
         let store = store.lock();
@@ -127,7 +139,9 @@ pub fn check_updates(store: &Mutex<Store>) -> Result<Vec<(String, UpdateStatus)>
             }
             if let Some(meta) = e.install_meta {
                 match meta.install_type.as_str() {
-                    "git" | "marketplace" | "manual" => has_meta.push((e.id, e.name, meta)),
+                    "git" | "marketplace" | "manual" => {
+                        has_meta.push((e.id, e.name, meta, e.source_path))
+                    }
                     _ => {}
                 }
             } else {
@@ -143,17 +157,17 @@ pub fn check_updates(store: &Mutex<Store>) -> Result<Vec<(String, UpdateStatus)>
     // so extensions sharing the same repo only trigger one network call.
     let mut remote_cache = std::collections::HashMap::new();
     let mut statuses: Vec<_> = updatable
-        .iter()
-        .map(|(id, name, meta)| {
-            let status = manager::check_update_with_cache(meta, &mut remote_cache);
-            (id.clone(), name.clone(), meta.clone(), status)
+        .into_iter()
+        .map(|(id, name, meta, source_path)| {
+            let status = manager::check_update_with_cache(&meta, &mut remote_cache);
+            (id, name, meta, source_path, status)
         })
         .collect();
 
     // A new commit in a repository of several skills need not touch this one,
     // and may have removed it. Clone each such repository once to tell.
     let mut by_url: std::collections::HashMap<String, Vec<usize>> = Default::default();
-    for (idx, (_, _, meta, status)) in statuses.iter().enumerate() {
+    for (idx, (_, _, meta, _, status)) in statuses.iter().enumerate() {
         if matches!(status, UpdateStatus::UpdateAvailable { .. })
             && (meta.subpath.is_some() || meta.install_type == "manual")
             && let Some(url) = meta.url_resolved.as_deref().or(meta.url.as_deref())
@@ -171,16 +185,28 @@ pub fn check_updates(store: &Mutex<Store>) -> Result<Vec<(String, UpdateStatus)>
             continue;
         }
         for &idx in indices {
-            let (id, name, meta, status) = &mut statuses[idx];
+            let (id, name, meta, source_path, status) = &mut statuses[idx];
             let Some(skill_dir) = manager::find_skill_in_repo(&clone_path, name) else {
                 eprintln!("[hk] Skill '{}' no longer exists in repository", name);
                 *status = UpdateStatus::RemovedFromRepo;
                 continue;
             };
-            if let UpdateStatus::UpdateAvailable { remote_hash } = status
-                && let Some(installed) = meta.revision.as_deref()
-                && !manager::skill_changed_since(&clone_path, &skill_dir, installed)
-            {
+            let UpdateStatus::UpdateAvailable { remote_hash } = status else {
+                continue;
+            };
+            // With the commit it was installed at, git can say whether the
+            // skill's folder changed since. Without one, as for a skill bound
+            // to its source by hand, the files themselves are compared.
+            let unchanged = match meta.revision.as_deref() {
+                Some(installed) => {
+                    !manager::skill_changed_since(&clone_path, &skill_dir, installed)
+                }
+                None => source_path
+                    .as_deref()
+                    .and_then(skill_folder)
+                    .is_some_and(|installed| deployer::holds_same_files(&skill_dir, installed)),
+            };
+            if unchanged {
                 // What is installed is also what the newest commit holds, so
                 // the skill is at that commit.
                 if let Err(e) = store.lock().set_install_revision(id, remote_hash) {
@@ -195,7 +221,7 @@ pub fn check_updates(store: &Mutex<Store>) -> Result<Vec<(String, UpdateStatus)>
 
     let store = store.lock();
     let now = chrono::Utc::now();
-    for (id, _name, _meta, status) in &statuses {
+    for (id, _, _, _, status) in &statuses {
         let (remote_rev, check_err) = match status {
             UpdateStatus::UpToDate { remote_hash } => (Some(remote_hash.as_str()), None),
             UpdateStatus::UpdateAvailable { remote_hash } => (Some(remote_hash.as_str()), None),
@@ -209,7 +235,7 @@ pub fn check_updates(store: &Mutex<Store>) -> Result<Vec<(String, UpdateStatus)>
 
     Ok(statuses
         .into_iter()
-        .map(|(id, _, _, status)| (id, status))
+        .map(|(id, _, _, _, status)| (id, status))
         .collect())
 }
 
@@ -311,17 +337,9 @@ pub fn update_extension(store: &Mutex<Store>, id: &str) -> Result<InstallResult,
             .source_path
             .as_deref()
             .ok_or_else(|| HkError::Internal("Sibling extension has no source_path".into()))?;
-        let source_path = std::path::Path::new(source_path);
-        // A skill kept as one loose file has no folder of its own to update.
-        if !source_path
-            .file_name()
-            .is_some_and(|name| name.to_string_lossy().starts_with("SKILL.md"))
-        {
+        let Some(skill_dir) = skill_folder(source_path) else {
             continue;
-        }
-        let skill_dir = source_path.parent().ok_or_else(|| {
-            HkError::Internal("Cannot determine skill directory from source path".into())
-        })?;
+        };
         if !updated_dirs.insert(skill_dir.to_string_lossy().to_string()) {
             continue;
         }
@@ -419,6 +437,32 @@ mod tests {
                 .1,
             UpdateStatus::UpToDate { .. }
         ));
+
+        // A skill with no recorded commit is compared file by file, whatever
+        // the line endings.
+        let unrecorded = InstallMeta {
+            revision: None,
+            ..fx.store
+                .lock()
+                .get_extension(&id)
+                .unwrap()
+                .unwrap()
+                .install_meta
+                .unwrap()
+        };
+        std::fs::rename(
+            installed.join("SKILL.md.disabled"),
+            installed.join("SKILL.md"),
+        )
+        .unwrap();
+        for (guide, in_repository) in [("one\r\ntwo\r\n", "one\ntwo\n"), ("edited", "one\n")] {
+            fx.store.lock().set_install_meta(&id, &unrecorded).unwrap();
+            std::fs::write(installed.join("guide.md"), guide).unwrap();
+            std::fs::write(upstream.join("skills/alpha/guide.md"), in_repository).unwrap();
+            commit_all(&upstream, false);
+            let up_to_date = matches!(status().1, UpdateStatus::UpToDate { .. });
+            assert_eq!(up_to_date, guide != "edited");
+        }
 
         std::fs::remove_dir_all(upstream.join("skills/alpha")).unwrap();
         commit_all(&upstream, false);
