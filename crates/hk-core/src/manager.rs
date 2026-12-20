@@ -954,8 +954,8 @@ pub fn check_update_with_cache(
                     UpdateStatus::UpToDate { remote_hash }
                 }
                 _ => {
-                    // No local revision (e.g. pre-existing skill matched via marketplace)
-                    // or revision differs — treat as update available
+                    // No recorded commit, or another one: an update as far as
+                    // commits tell. `updates::check_updates` looks closer.
                     UpdateStatus::UpdateAvailable { remote_hash }
                 }
             }
@@ -1251,6 +1251,55 @@ pub(crate) fn install_from_clone(
     let mut result = resolve_and_copy_skill(clone_dir, target_dir, skill_id, url)?;
     result.revision = revision;
     Ok(result)
+}
+
+/// Whether `skill_dir`, a folder of the shallow clone `clone_dir`, holds
+/// something else than it did at the commit `revision`. The clone has only
+/// its tip, so the commit is fetched first, without its files. `true` when
+/// that cannot be told: the commit is gone from the repository, or the
+/// folder was not at this path then.
+pub(crate) fn skill_changed_since(clone_dir: &Path, skill_dir: &Path, revision: &str) -> bool {
+    let Ok(folder) = skill_dir.strip_prefix(clone_dir) else {
+        return true;
+    };
+    let folder = folder.to_string_lossy().replace('\\', "/");
+    // At the root of its repository, a skill changes with every commit.
+    if folder.is_empty() {
+        return true;
+    }
+    // A full commit id is all a repository can be asked for, and all that
+    // may reach the git command line from the database.
+    if revision.len() < 40 || !revision.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return true;
+    }
+    // Skills of one repository are often at the same commit: fetch it once.
+    let fetched = crate::git::run(
+        Some(clone_dir),
+        &["cat-file", "-e", &format!("{revision}^{{commit}}")],
+    )
+    .is_ok();
+    let fetch = [
+        "fetch",
+        "--depth",
+        "1",
+        "--filter=blob:none",
+        "origin",
+        revision,
+    ];
+    if !fetched && crate::git::run(Some(clone_dir), &fetch).is_err() {
+        return true;
+    }
+    let tree_at = |commit: &str| {
+        crate::git::run(
+            Some(clone_dir),
+            &["rev-parse", "--verify", &format!("{commit}:{folder}")],
+        )
+        .ok()
+    };
+    match (tree_at(revision), tree_at("HEAD")) {
+        (Some(then), Some(now)) => then != now,
+        _ => true,
+    }
 }
 
 /// Find a skill directory by name in a cloned repo.
