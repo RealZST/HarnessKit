@@ -12,6 +12,19 @@ use crate::{
 use parking_lot::Mutex;
 use std::path::Path;
 
+/// The name a disabled skill's `SKILL.md` goes by. A skill is updated, and
+/// compared with its repository, the same whether or not it is disabled.
+const DISABLED_SKILL_MD: &str = "SKILL.md.disabled";
+
+/// The name a file of an installed skill has in its repository.
+fn name_in_repository(file: &Path) -> std::path::PathBuf {
+    if file == Path::new(DISABLED_SKILL_MD) {
+        "SKILL.md".into()
+    } else {
+        file.to_path_buf()
+    }
+}
+
 /// The folder of the skill whose `SKILL.md` is at `source_path`. A skill kept
 /// as one loose file has no folder of its own.
 fn skill_folder(source_path: &str) -> Option<&Path> {
@@ -204,7 +217,9 @@ pub fn check_updates(store: &Mutex<Store>) -> Result<Vec<(String, UpdateStatus)>
                 None => source_path
                     .as_deref()
                     .and_then(skill_folder)
-                    .is_some_and(|installed| deployer::holds_same_files(&skill_dir, installed)),
+                    .is_some_and(|installed| {
+                        deployer::holds_same_files(&skill_dir, installed, name_in_repository)
+                    }),
             };
             if unchanged {
                 // What is installed is also what the newest commit holds, so
@@ -346,7 +361,7 @@ pub fn update_extension(store: &Mutex<Store>, id: &str) -> Result<InstallResult,
         // Into the folder the skill was installed as, which need not be
         // named like its folder in the repository. A disabled skill stays
         // disabled.
-        let disabled_marker = skill_dir.join("SKILL.md.disabled");
+        let disabled_marker = skill_dir.join(DISABLED_SKILL_MD);
         let was_disabled = disabled_marker.is_file();
         deployer::mirror_dir(&skill_source, skill_dir)?;
         if was_disabled {
@@ -439,7 +454,7 @@ mod tests {
         ));
 
         // A skill with no recorded commit is compared file by file, whatever
-        // the line endings.
+        // the line endings, and here while it is disabled.
         let unrecorded = InstallMeta {
             revision: None,
             ..fx.store
@@ -450,11 +465,6 @@ mod tests {
                 .install_meta
                 .unwrap()
         };
-        std::fs::rename(
-            installed.join("SKILL.md.disabled"),
-            installed.join("SKILL.md"),
-        )
-        .unwrap();
         for (guide, in_repository) in [("one\r\ntwo\r\n", "one\ntwo\n"), ("edited", "one\n")] {
             fx.store.lock().set_install_meta(&id, &unrecorded).unwrap();
             std::fs::write(installed.join("guide.md"), guide).unwrap();

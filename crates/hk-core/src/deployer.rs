@@ -66,15 +66,23 @@ fn remove_entries_missing_from(src: &Path, dst: &Path) -> Result<(), HkError> {
     Ok(())
 }
 
-/// Whether `dst` already holds what [`mirror_dir`] would leave in it. Line
-/// endings are not compared: a checkout on Windows has CRLF where the same
-/// file, copied there by another tool, has LF.
-pub(crate) fn holds_same_files(src: &Path, dst: &Path) -> bool {
-    let (src_files, dst_files) = (mirrored_files(src), mirrored_files(dst));
-    src_files == dst_files
-        && src_files.iter().all(|file| {
-            let read = |dir: &Path| std::fs::read(dir.join(file)).map(without_carriage_returns);
-            matches!((read(src), read(dst)), (Ok(a), Ok(b)) if a == b)
+/// Whether `dst` already holds what [`mirror_dir`] would leave in it, where
+/// `name_in_src` gives the name a file of `dst` has in `src`. Line endings
+/// are not compared: a checkout on Windows has CRLF where the same file,
+/// copied there by another tool, has LF.
+pub(crate) fn holds_same_files(
+    src: &Path,
+    dst: &Path,
+    name_in_src: impl Fn(&Path) -> PathBuf,
+) -> bool {
+    let dst_files = mirrored_files(dst);
+    let expected: std::collections::BTreeSet<PathBuf> =
+        dst_files.iter().map(|file| name_in_src(file)).collect();
+    expected == mirrored_files(src)
+        && dst_files.iter().all(|file| {
+            let read = |path: PathBuf| std::fs::read(path).map(without_carriage_returns);
+            let (in_src, in_dst) = (read(src.join(name_in_src(file))), read(dst.join(file)));
+            matches!((in_src, in_dst), (Ok(a), Ok(b)) if a == b)
         })
 }
 
