@@ -35,6 +35,15 @@ fn skill_folder(source_path: &str) -> Option<&Path> {
         .flatten()
 }
 
+/// A skill being checked for an update, and what the check makes of it.
+struct Checked {
+    id: String,
+    name: String,
+    meta: InstallMeta,
+    source_path: Option<String>,
+    status: UpdateStatus,
+}
+
 /// The update status each skill was left with by the last check.
 pub fn cached_update_statuses(store: &Store) -> Result<Vec<(String, UpdateStatus)>, HkError> {
     let extensions = store.list_extensions(None, None)?;
@@ -169,19 +178,23 @@ pub fn check_updates(store: &Mutex<Store>) -> Result<Vec<(String, UpdateStatus)>
     // Check each extension for updates — cache git ls-remote results per URL
     // so extensions sharing the same repo only trigger one network call.
     let mut remote_cache = std::collections::HashMap::new();
-    let mut statuses: Vec<_> = updatable
+    let mut checked: Vec<Checked> = updatable
         .into_iter()
-        .map(|(id, name, meta, source_path)| {
-            let status = manager::check_update_with_cache(&meta, &mut remote_cache);
-            (id, name, meta, source_path, status)
+        .map(|(id, name, meta, source_path)| Checked {
+            status: manager::check_update_with_cache(&meta, &mut remote_cache),
+            id,
+            name,
+            meta,
+            source_path,
         })
         .collect();
 
     // A new commit in a repository of several skills need not touch this one,
     // and may have removed it. Clone each such repository once to tell.
     let mut by_url: std::collections::HashMap<String, Vec<usize>> = Default::default();
-    for (idx, (_, _, meta, _, status)) in statuses.iter().enumerate() {
-        if matches!(status, UpdateStatus::UpdateAvailable { .. })
+    for (idx, skill) in checked.iter().enumerate() {
+        let meta = &skill.meta;
+        if matches!(skill.status, UpdateStatus::UpdateAvailable { .. })
             && (meta.subpath.is_some() || meta.install_type == "manual")
             && let Some(url) = meta.url_resolved.as_deref().or(meta.url.as_deref())
             && !url.is_empty()
@@ -198,23 +211,24 @@ pub fn check_updates(store: &Mutex<Store>) -> Result<Vec<(String, UpdateStatus)>
             continue;
         }
         for &idx in indices {
-            let (id, name, meta, source_path, status) = &mut statuses[idx];
-            let Some(skill_dir) = manager::find_skill_in_repo(&clone_path, name) else {
-                eprintln!("[hk] Skill '{}' no longer exists in repository", name);
-                *status = UpdateStatus::RemovedFromRepo;
+            let skill = &mut checked[idx];
+            let Some(skill_dir) = manager::find_skill_in_repo(&clone_path, &skill.name) else {
+                eprintln!("[hk] Skill '{}' no longer exists in repository", skill.name);
+                skill.status = UpdateStatus::RemovedFromRepo;
                 continue;
             };
-            let UpdateStatus::UpdateAvailable { remote_hash } = status else {
+            let UpdateStatus::UpdateAvailable { remote_hash } = &skill.status else {
                 continue;
             };
             // With the commit it was installed at, git can say whether the
             // skill's folder changed since. Without one, as for a skill bound
             // to its source by hand, the files themselves are compared.
-            let unchanged = match meta.revision.as_deref() {
+            let unchanged = match skill.meta.revision.as_deref() {
                 Some(installed) => {
                     !manager::skill_changed_since(&clone_path, &skill_dir, installed)
                 }
-                None => source_path
+                None => skill
+                    .source_path
                     .as_deref()
                     .and_then(skill_folder)
                     .is_some_and(|installed| {
@@ -224,10 +238,10 @@ pub fn check_updates(store: &Mutex<Store>) -> Result<Vec<(String, UpdateStatus)>
             if unchanged {
                 // What is installed is also what the newest commit holds, so
                 // the skill is at that commit.
-                if let Err(e) = store.lock().set_install_revision(id, remote_hash) {
+                if let Err(e) = store.lock().set_install_revision(&skill.id, remote_hash) {
                     eprintln!("[hk] warning: {e}");
                 }
-                *status = UpdateStatus::UpToDate {
+                skill.status = UpdateStatus::UpToDate {
                     remote_hash: remote_hash.clone(),
                 };
             }
@@ -236,21 +250,21 @@ pub fn check_updates(store: &Mutex<Store>) -> Result<Vec<(String, UpdateStatus)>
 
     let store = store.lock();
     let now = chrono::Utc::now();
-    for (id, _, _, _, status) in &statuses {
-        let (remote_rev, check_err) = match status {
+    for skill in &checked {
+        let (remote_rev, check_err) = match &skill.status {
             UpdateStatus::UpToDate { remote_hash } => (Some(remote_hash.as_str()), None),
             UpdateStatus::UpdateAvailable { remote_hash } => (Some(remote_hash.as_str()), None),
             UpdateStatus::RemovedFromRepo => (None, Some("removed_from_repo")),
             UpdateStatus::Error { message } => (None, Some(message.as_str())),
         };
-        if let Err(e) = store.update_check_state(id, remote_rev, now, check_err) {
+        if let Err(e) = store.update_check_state(&skill.id, remote_rev, now, check_err) {
             eprintln!("[hk] warning: {e}");
         }
     }
 
-    Ok(statuses
+    Ok(checked
         .into_iter()
-        .map(|(id, _, _, _, status)| (id, status))
+        .map(|skill| (skill.id, skill.status))
         .collect())
 }
 
