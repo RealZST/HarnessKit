@@ -17,6 +17,7 @@ import { OpencodeMascot } from "./opencode-mascot";
 import { PenguinMascot } from "./penguin-mascot";
 import { PiMascot } from "./pi-mascot";
 import { QoderCnMascot, QoderMascot } from "./qoder-mascot";
+import { ZcodeMascot } from "./zcode-mascot";
 
 interface AgentMascotProps {
   name: string;
@@ -113,6 +114,7 @@ const MASCOT_MAP: Record<
     scale: 1.1,
   },
   pi: { component: PiMascot, className: "mascot-pi", scale: 0.9 },
+  zcode: { component: ZcodeMascot, className: "mascot-zcode", scale: 1 },
 };
 
 export function AgentMascot({

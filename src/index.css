@@ -106,6 +106,7 @@
   --agent-openclaw: oklch(0.62 0.19 35);
   --agent-penguin: oklch(0.5 0.2 262);
   --agent-pi: oklch(0.52 0.06 82);
+  --agent-zcode: oklch(0.5 0.06 220);
   --toast-success-bg: oklch(0.94 0.06 155);
   --toast-success-border: oklch(0.72 0.16 155);
   --toast-success-text: oklch(0.4 0.1 155);
@@ -218,6 +219,7 @@
   --agent-openclaw: oklch(0.7 0.17 35);
   --agent-penguin: oklch(0.74 0.14 262);
   --agent-pi: oklch(0.9 0.045 85);
+  --agent-zcode: oklch(0.8 0.05 220);
   --toast-success-bg: oklch(0.23 0.04 155);
   --toast-success-border: oklch(0.55 0.14 155);
   --toast-success-text: oklch(0.78 0.12 155);
@@ -324,6 +326,7 @@
   --agent-openclaw: oklch(0.62 0.19 35);
   --agent-penguin: oklch(0.5 0.2 262);
   --agent-pi: oklch(0.52 0.06 82);
+  --agent-zcode: oklch(0.5 0.06 220);
   --toast-success-bg: oklch(0.94 0.06 155);
   --toast-success-border: oklch(0.65 0.15 155);
   --toast-success-text: oklch(0.4 0.1 155);
@@ -424,6 +427,7 @@
   --agent-openclaw: oklch(0.7 0.17 35);
   --agent-penguin: oklch(0.74 0.14 262);
   --agent-pi: oklch(0.9 0.045 85);
+  --agent-zcode: oklch(0.8 0.05 220);
   --toast-success-bg: oklch(0.26 0.04 155);
   --toast-success-border: oklch(0.55 0.14 155);
   --toast-success-text: oklch(0.78 0.12 155);
@@ -536,6 +540,7 @@
   --agent-openclaw: oklch(0.62 0.19 35);
   --agent-penguin: oklch(0.5 0.2 262);
   --agent-pi: oklch(0.52 0.06 82);
+  --agent-zcode: oklch(0.5 0.06 220);
   --toast-success-bg: oklch(0.94 0.06 155);
   --toast-success-border: oklch(0.72 0.16 155);
   --toast-success-text: oklch(0.4 0.1 155);
@@ -642,6 +647,7 @@
   --agent-openclaw: oklch(0.7 0.17 35);
   --agent-penguin: oklch(0.74 0.14 262);
   --agent-pi: oklch(0.9 0.045 85);
+  --agent-zcode: oklch(0.8 0.05 220);
   --toast-success-bg: oklch(0.23 0.04 155);
   --toast-success-border: oklch(0.55 0.14 155);
   --toast-success-text: oklch(0.78 0.12 155);
@@ -726,6 +732,7 @@ html.dark[data-theme="tiesen"][data-no-vibrancy="true"] {
   --color-agent-openclaw: var(--agent-openclaw);
   --color-agent-penguin: var(--agent-penguin);
   --color-agent-pi: var(--agent-pi);
+  --color-agent-zcode: var(--agent-zcode);
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar-primary: var(--sidebar-primary);

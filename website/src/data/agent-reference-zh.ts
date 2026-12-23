@@ -142,4 +142,12 @@ export const AGENT_REFERENCE_ZH: Readonly<Record<string, Sentences>> = {
       "HarnessKit 不读取 Pi 的 `settings.json` 中的 `skills` 过滤规则，因此在那里排除的 skill 仍显示为已启用。",
     ],
   },
+  zcode: {
+    nativeDisable: {},
+    notes: [
+      "ZCode 的配置位于 `~/.zcode/cli/config.json`。",
+      "HarnessKit 暂不管理 ZCode 的项目级 MCP server 和 hook。",
+      "ZCode 的 process 类型 hook handler 显示为一条命令字符串：可执行文件后跟其参数。",
+    ],
+  },
 };

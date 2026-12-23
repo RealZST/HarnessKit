@@ -407,6 +407,7 @@ export const AGENT_ORDER = [
   "openclaw",
   "penguin",
   "pi",
+  "zcode",
 ] as const;
 
 /** Sort an array of agents (or agent-like objects with a `name` field) by a given order. */
@@ -440,6 +441,7 @@ const AGENT_DISPLAY_NAMES: Record<string, string> = {
   openclaw: "OpenClaw",
   penguin: "Penguin",
   pi: "Pi",
+  zcode: "ZCode",
 };
 
 /** Get the display name for an agent (e.g. "claude" → "Claude Code"). */

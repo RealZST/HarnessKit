@@ -20,6 +20,7 @@ export const MASCOT_INK_OFFSET: Readonly<Record<string, number>> = {
   openclaw: -0.076,
   penguin: -0.107,
   pi: -0.093,
+  zcode: 0.01,
 };
 
 /** The CSS `translate` that puts a `size`px mascot's drawing on the middle of its square, for one on a line of text. */

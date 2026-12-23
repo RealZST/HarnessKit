@@ -503,6 +503,25 @@ export const AGENT_REFERENCE: readonly AgentReference[] = [
       "HarnessKit doesn't read the `skills` filter in Pi's `settings.json`, so a skill excluded there still shows as on.",
     ],
   },
+  {
+    id: "zcode",
+    homeDir: "~/.zcode/",
+    skillDirs: { global: ["~/.agents/skills/"], project: ["<project>/.agents/skills/"] },
+    readsSharedAgentsSkills: true,
+    mcp: { file: "~/.zcode/cli/config.json", format: "JSON", key: "mcp.servers" },
+    rulesFiles: ["~/.zcode/AGENTS.md", "<project>/AGENTS.md"],
+    hooks: {
+      file: "~/.zcode/cli/config.json",
+      nativeFormat: "ZCode JSON",
+      eventNames: "Claude Code",
+    },
+    nativeDisable: {},
+    notes: [
+      "ZCode keeps its configuration in `~/.zcode/cli/config.json`.",
+      "HarnessKit doesn't manage ZCode's project-level MCP servers or hooks.",
+      "ZCode process hook handlers are shown as one command string: the executable followed by its arguments.",
+    ],
+  },
 ];
 
 /** The record for one agent id. Throws on an unknown id so a typo in a page fails the build. */

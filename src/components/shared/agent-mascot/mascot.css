@@ -2605,6 +2605,71 @@
   }
 }
 
+/* === ZCode ===
+   Official ZCode app icon (black rounded tile + white geometric Z), used as
+   an image so the mark is pixel-identical to the brand asset. Hover: the
+   tile floats. Click: a short scale pulse plus a diagonal highlight sweep
+   across the icon. */
+.mascot-zcode .zcode-icon {
+  position: relative;
+  display: inline-flex;
+  border-radius: 22%;
+  overflow: hidden;
+  transition: filter 0.25s ease, transform 0.25s ease;
+}
+.mascot-zcode .zcode-img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  user-select: none;
+  pointer-events: none;
+}
+.mascot-zcode .zcode-icon::after {
+  content: "";
+  position: absolute;
+  top: -20%;
+  left: -70%;
+  width: 45%;
+  height: 140%;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0.55) 50%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  transform: skewX(-18deg);
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Hover: continuous highlight sweep across the icon (scheme C) */
+.mascot-zcode.is-animated .zcode-icon::after {
+  animation: zcode-sweep-loop 1.6s ease-in-out infinite;
+}
+
+/* Click: brief scale pop; the hover sweep keeps running on its own track */
+.mascot-zcode.is-clicked .zcode-icon {
+  animation: zcode-pulse 0.5s ease;
+}
+
+@keyframes zcode-float {
+  0%, 100% { transform: translateY(0); }
+  50%      { transform: translateY(-3px); }
+}
+@keyframes zcode-pulse {
+  0%   { transform: scale(1); }
+  35%  { transform: scale(1.1); }
+  70%  { transform: scale(0.96); }
+  100% { transform: scale(1); }
+}
+@keyframes zcode-sweep-loop {
+  0%   { left: -70%; opacity: 0; }
+  10%  { opacity: 0.85; }
+  55%  { left: 130%; opacity: 0; }
+  100% { left: 130%; opacity: 0; }
+}
+
+
 /* === Reduced Motion === */
 @media (prefers-reduced-motion: reduce) {
   /* The bare `.is-animated` selectors below are not redundant with the `*`
@@ -2632,6 +2697,8 @@
   .mascot-openclaw.is-animated *,
   .mascot-penguin.is-animated *,
   .mascot-pi.is-animated *,
+  .mascot-zcode.is-animated,
+  .mascot-zcode.is-animated *,
   .mascot-fallback.is-animated *,
   .mascot-claude.is-clicked,
   .mascot-claude.is-clicked *,
@@ -2661,6 +2728,7 @@
   .mascot-openclaw.is-clicked *,
   .mascot-penguin.is-clicked *,
   .mascot-pi.is-clicked *,
+  .mascot-zcode.is-clicked *,
   .mascot-fallback.is-clicked * {
     /* `!important` because the per-part rules above (e.g.
        `.mascot-pi.is-clicked .pi-depth`) are more specific than these
