@@ -3,7 +3,7 @@
 // Format: TOML, section [mcp_servers.<name>], sub-keys: command, args, env, url, etc.
 //
 // Plugin reference: https://developers.openai.com/codex/plugins
-// Plugins: ~/.codex/plugins/cache/{marketplace}/{plugin}/{version}/, manifest at .codex-plugin/plugin.json
+// Plugins: ~/.codex/plugins/cache/{marketplace}/{plugin}/{version}/
 
 use super::{
     AgentAdapter, HookEntry, McpFormat, McpServerEntry, McpTransport, PluginEntry, ProjectMarker,
@@ -37,6 +37,53 @@ fn toml_string_map(
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// Codex treats a root Agent Plugins manifest as authoritative, with
+/// .codex-plugin/plugin.json as an optional overlay. An unrelated plugin.json
+/// must neither create a plugin nor hide a legacy Codex manifest.
+fn cached_plugin_name(version: &Path, cache_name: &str) -> Option<String> {
+    let read_manifest = |path: &Path| {
+        let data = std::fs::read(path).ok()?;
+        serde_json::from_slice::<serde_json::Value>(&data).ok()
+    };
+    let root = version.join("plugin.json");
+    let manifest = match root.symlink_metadata() {
+        Ok(meta) if !meta.is_file() => return None,
+        Ok(_) => read_manifest(&root),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(_) => return None,
+    };
+    if let Some(doc) = manifest {
+        match doc["$schema"].as_str() {
+            Some("https://agent-plugins.org/schemas/1.0.0/plugin.schema.json") => {
+                // The manifest names a namespace. Codex keys settings by the
+                // installed plugin ID (cache directory + marketplace).
+                return valid_agent_plugin_name(doc["name"].as_str()?)
+                    .then(|| cache_name.to_owned());
+            }
+            Some(s) if s.starts_with("https://agent-plugins.org/schemas/") => return None,
+            _ => {}
+        }
+    }
+
+    let legacy = version.join(".codex-plugin/plugin.json");
+    if !legacy.exists() {
+        return None;
+    }
+    let name = read_manifest(&legacy).and_then(|doc| doc["name"].as_str().map(str::to_owned));
+    Some(name.unwrap_or_else(|| cache_name.to_owned()))
+}
+
+fn valid_agent_plugin_name(name: &str) -> bool {
+    (1..=64).contains(&name.len())
+        && !name.starts_with(['.', '-'])
+        && !name.ends_with(['.', '-'])
+        && !name.contains("..")
+        && !name.contains("--")
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'.' | b'-'))
 }
 
 pub struct CodexAdapter {
@@ -330,7 +377,6 @@ impl AgentAdapter for CodexAdapter {
                 .unwrap_or_default();
 
         // Codex plugins are cached at ~/.codex/plugins/cache/{marketplace}/{plugin}/{version}/
-        // Each has .codex-plugin/plugin.json manifest
         let cache_dir = self.base_dir().join("plugins").join("cache");
         let Ok(marketplaces) = std::fs::read_dir(&cache_dir) else {
             return vec![];
@@ -372,19 +418,8 @@ impl AgentAdapter for CodexAdapter {
                     }
                 });
                 for version_dir in version_dirs {
-                    let manifest_path =
-                        version_dir.path().join(".codex-plugin").join("plugin.json");
-                    if !manifest_path.exists() {
+                    let Some(name) = cached_plugin_name(&version_dir.path(), &plugin_name) else {
                         continue;
-                    }
-                    // Read manifest for metadata
-                    let name = if let Ok(content) = std::fs::read_to_string(&manifest_path) {
-                        serde_json::from_str::<serde_json::Value>(&content)
-                            .ok()
-                            .and_then(|v| v.get("name").and_then(|n| n.as_str()).map(String::from))
-                            .unwrap_or_else(|| plugin_name.clone())
-                    } else {
-                        plugin_name.clone()
                     };
                     entries.push(PluginEntry {
                         name: name.clone(),
@@ -496,6 +531,75 @@ command = "z"
             format!(r#"{{"name":"{}"}}"#, manifest_name),
         )
         .unwrap();
+    }
+
+    #[test]
+    fn read_plugins_uses_root_agent_manifest_for_the_latest_version() {
+        let tmp = tempfile::tempdir().unwrap();
+        let adapter = CodexAdapter::with_home(tmp.path().to_path_buf());
+        let version = tmp.path().join(".codex/plugins/cache/mp/portable/2.0.0");
+        fs::create_dir_all(&version).unwrap();
+        fs::write(
+            version.join("plugin.json"),
+            r#"{"$schema":"https://agent-plugins.org/schemas/1.0.0/plugin.schema.json","name":"tools"}"#,
+        )
+        .unwrap();
+
+        let entries = adapter.read_plugins();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].name, "portable");
+        assert_eq!(entries[0].path.as_ref(), Some(&version));
+        assert!(entries[0].enabled);
+
+        create_plugin_version(tmp.path(), "mp", "portable", "1.0.0", "portable");
+        assert_eq!(adapter.read_plugins()[0].path.as_ref(), Some(&version));
+
+        // A Codex overlay must not change the plugin's identity.
+        create_plugin_version(tmp.path(), "mp", "portable", "2.0.0", "overlay");
+        fs::write(
+            tmp.path().join(".codex/config.toml"),
+            "[plugins.\"portable@mp\"]\nenabled = false\n",
+        )
+        .unwrap();
+        let entries = adapter.read_plugins();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].name, "portable");
+        assert!(!entries[0].enabled);
+    }
+
+    #[test]
+    fn read_plugins_ignores_unrelated_root_json() {
+        let tmp = tempfile::tempdir().unwrap();
+        let adapter = CodexAdapter::with_home(tmp.path().to_path_buf());
+        let version = tmp.path().join(".codex/plugins/cache/mp/example/1.0.0");
+        fs::create_dir_all(&version).unwrap();
+        fs::write(version.join("plugin.json"), r#"{"name":"unrelated"}"#).unwrap();
+        assert!(adapter.read_plugins().is_empty());
+
+        create_plugin_version(tmp.path(), "mp", "example", "1.0.0", "legacy");
+        let entries = adapter.read_plugins();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].name, "legacy");
+    }
+
+    #[test]
+    fn read_plugins_does_not_promote_an_overlay_for_an_invalid_agent_plugin() {
+        let tmp = tempfile::tempdir().unwrap();
+        let adapter = CodexAdapter::with_home(tmp.path().to_path_buf());
+        create_plugin_version(tmp.path(), "mp", "example", "1.0.0", "overlay");
+        let root = tmp
+            .path()
+            .join(".codex/plugins/cache/mp/example/1.0.0/plugin.json");
+        for contents in [
+            r#"{"$schema":"https://agent-plugins.org/schemas/1.0.0/plugin.schema.json","name":"a@mp"}"#,
+            r#"{"$schema":"https://agent-plugins.org/schemas/9.0.0/plugin.schema.json","name":"example"}"#,
+        ] {
+            fs::write(&root, contents).unwrap();
+            assert!(adapter.read_plugins().is_empty());
+        }
+        fs::remove_file(&root).unwrap();
+        fs::create_dir(&root).unwrap();
+        assert!(adapter.read_plugins().is_empty());
     }
 
     #[test]
