@@ -52,9 +52,10 @@
     "emptyScope": "{{scope}} 中沒有設定任何擴充",
     "emptyScopeHint": "從市集安裝到這個專案，或切換範圍檢視你的全域擴充。",
     "browseMarketplace": "瀏覽市集",
-    "noFilterMatch": "沒有 {{kind}} 符合目前的篩選條件。",
+    "noFilterMatch": "沒有擴充符合目前的篩選條件。",
+    "noKindMatch": "沒有 {{kind}} 符合目前的篩選條件。",
     "clearFilters": "清除篩選",
-    "noKindFound": "找不到 {{kind}}",
+    "noExtensions": "找不到擴充",
     "discoverHint": "瀏覽市集來探索並安裝 skill、MCP server 等。"
   },
   "filters": {

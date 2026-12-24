@@ -52,9 +52,10 @@
     "emptyScope": "{{scope}} 中没有配置扩展",
     "emptyScopeHint": "从市场安装以配置此项目，或切换范围查看你的全局扩展。",
     "browseMarketplace": "浏览市场",
-    "noFilterMatch": "没有 {{kind}} 匹配当前筛选条件。",
+    "noFilterMatch": "没有扩展匹配当前筛选条件。",
+    "noKindMatch": "没有 {{kind}} 匹配当前筛选条件。",
     "clearFilters": "清除筛选",
-    "noKindFound": "未找到 {{kind}}",
+    "noExtensions": "未找到扩展",
     "discoverHint": "浏览市场以发现并安装 skill、MCP server 等。"
   },
   "filters": {

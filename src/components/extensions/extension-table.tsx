@@ -16,7 +16,7 @@ import { PermissionTags } from "@/components/shared/permission-tags";
 import { ProjectTag } from "@/components/shared/project-tag";
 import { TrustBadge } from "@/components/shared/trust-badge";
 import { useScope } from "@/hooks/use-scope";
-import type { ExtensionKind, GroupedExtension } from "@/lib/types";
+import type { GroupedExtension } from "@/lib/types";
 import { agentDisplayName, sortAgentNames } from "@/lib/types";
 import { useAgentStore } from "@/stores/agent-store";
 import {
@@ -453,11 +453,11 @@ export function ExtensionTable({
             </>
           ) : hasFilters ? (
             <p className="text-sm text-muted-foreground">
-              {t("table.noFilterMatch", {
-                kind: kindFilter
-                  ? tc(`kinds.${kindFilter as ExtensionKind}` as const)
-                  : tc("kinds.all").toLowerCase(),
-              })}
+              {kindFilter
+                ? t("table.noKindMatch", {
+                    kind: tc(`kinds.${kindFilter}` as const),
+                  })
+                : t("table.noFilterMatch")}
               <button
                 onClick={() => {
                   useExtensionStore.getState().setSearchQuery("");
@@ -473,11 +473,7 @@ export function ExtensionTable({
           ) : (
             <>
               <h4 className="text-sm font-medium text-foreground">
-                {t("table.noKindFound", {
-                  kind: kindFilter
-                    ? tc(`kinds.${kindFilter as ExtensionKind}` as const)
-                    : tc("kinds.all").toLowerCase(),
-                })}
+                {t("table.noExtensions")}
               </h4>
               <p className="mt-1 text-xs text-muted-foreground">
                 {t("table.discoverHint")}

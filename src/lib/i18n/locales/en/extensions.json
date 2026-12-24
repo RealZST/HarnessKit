@@ -52,9 +52,10 @@
     "emptyScope": "No extensions configured in {{scope}}",
     "emptyScopeHint": "Install from Marketplace to set up this project, or switch scope to see your global extensions.",
     "browseMarketplace": "Browse Marketplace",
-    "noFilterMatch": "No {{kind}} match your filters.",
+    "noFilterMatch": "No extensions match your filters.",
+    "noKindMatch": "No {{kind}} matches your filters.",
     "clearFilters": "Clear filters",
-    "noKindFound": "No {{kind}} found",
+    "noExtensions": "No extensions found",
     "discoverHint": "Browse the Marketplace to discover and install skills, MCP servers, and more."
   },
   "filters": {
