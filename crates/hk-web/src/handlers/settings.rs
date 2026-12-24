@@ -82,6 +82,23 @@ pub async fn batch_update_tags(
     .await
 }
 
+#[derive(Deserialize)]
+pub struct SetPinnedParams {
+    pub ids: Vec<String>,
+    pub pinned: bool,
+}
+
+pub async fn set_pinned(
+    State(state): State<WebState>,
+    Json(params): Json<SetPinnedParams>,
+) -> Result<()> {
+    blocking(move || {
+        let store = state.store.lock();
+        store.set_pinned(&params.ids, params.pinned)
+    })
+    .await
+}
+
 pub async fn get_all_tags(State(state): State<WebState>) -> Result<Vec<String>> {
     blocking(move || {
         let store = state.store.lock();

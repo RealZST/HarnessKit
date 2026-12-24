@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use crate::models::*;
 
 /// Latest schema version supported by this binary.
-const LATEST_SCHEMA_VERSION: i64 = 10;
+const LATEST_SCHEMA_VERSION: i64 = 11;
 
 /// One row of `custom_config_paths`: (id, path, label, category, scope_json).
 /// `scope_json` is `None` for legacy rows that predate v4 schema migration.
@@ -75,7 +75,7 @@ fn skill_entry_path(source_path: &str) -> &Path {
 /// Column list for every SELECT that feeds `row_to_extension`, which reads
 /// columns by positional index — order and completeness are load-bearing
 /// (missing tail columns don't error, they silently yield defaults).
-const EXTENSION_COLUMNS: &str = "id, kind, name, description, source_json, agents_json, tags_json, permissions_json, enabled, trust_score, installed_at, updated_at, category, source_path, cli_parent_id, cli_meta_json, install_type, install_url, install_url_resolved, install_branch, install_subpath, install_revision, remote_revision, checked_at, check_error, pack, scope_json, mcp_transport";
+const EXTENSION_COLUMNS: &str = "id, kind, name, description, source_json, agents_json, tags_json, permissions_json, enabled, trust_score, installed_at, updated_at, category, source_path, cli_parent_id, cli_meta_json, install_type, install_url, install_url_resolved, install_branch, install_subpath, install_revision, remote_revision, checked_at, check_error, pack, scope_json, mcp_transport, pinned";
 
 /// Upsert SQL for scanner-derived extensions (18 columns, no install meta).
 /// Used by the scan sync paths in `store/sync.rs`.

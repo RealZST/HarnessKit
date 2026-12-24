@@ -113,6 +113,7 @@ pub fn build_router(state: WebState) -> Router {
             "/api/batch_update_tags",
             post(handlers::settings::batch_update_tags),
         )
+        .route("/api/set_pinned", post(handlers::settings::set_pinned))
         .route("/api/get_all_tags", post(handlers::settings::get_all_tags))
         .route("/api/update_pack", post(handlers::settings::update_pack))
         .route(

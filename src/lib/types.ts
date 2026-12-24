@@ -42,6 +42,9 @@ export interface Extension {
    *  rows scanned before transport tracking (DB v9) — treat absent as
    *  stdio for gating purposes. */
   mcp_transport?: McpTransport;
+  /** Skills only: pinned by the user, so that updates leave it as it is.
+   *  Present only on a pinned row. */
+  pinned?: boolean;
 }
 
 export type McpTransport = "stdio" | "http" | "sse";

@@ -1,10 +1,10 @@
-//! Extension rows: upsert, query, toggle, metadata (tags/pack/install-meta), row mapping.
+//! Extension rows: upsert, query, toggle, metadata (tags/pack/pin/install-meta), row mapping.
 
 use super::*;
 
 impl Store {
     /// Upsert an extension: insert if new, update scanner-derived fields if existing.
-    /// Preserves user-set fields: enabled, tags, pack, trust_score, and install meta.
+    /// Preserves user-set fields: enabled, tags, pack, pin, trust_score, and install meta.
     pub fn insert_extension(&self, ext: &Extension) -> Result<(), HkError> {
         let im = ext.install_meta.as_ref();
         self.conn.execute(
@@ -201,6 +201,18 @@ impl Store {
         tx.commit()?;
         Ok(())
     }
+    /// Pin or unpin extensions. A pin is the user's and outlives rescans.
+    pub fn set_pinned(&self, ids: &[String], pinned: bool) -> Result<(), HkError> {
+        let tx = self.conn.unchecked_transaction()?;
+        for id in ids {
+            tx.execute(
+                "UPDATE extensions SET pinned = ?1 WHERE id = ?2",
+                params![pinned, id],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
     pub fn get_all_tags(&self) -> Result<Vec<String>, HkError> {
         let mut stmt = self
             .conn
@@ -391,6 +403,7 @@ impl Store {
             install_meta,
             scope,
             mcp_transport,
+            pinned: row.get::<_, bool>(28).unwrap_or(false),
         })
     }
 }
@@ -901,6 +914,7 @@ mod tests {
             install_meta: None,
             scope: ConfigScope::Global,
             mcp_transport: None,
+            pinned: false,
         };
         store.insert_extension(&ext_claude).unwrap();
 
