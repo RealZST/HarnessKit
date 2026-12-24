@@ -226,6 +226,7 @@ pub fn scan_skill_dir(dir: &Path, agent_name: &str, standalone_md: bool) -> Vec<
             install_meta: None,
             scope: ConfigScope::Global,
             mcp_transport: None,
+            pinned: false,
         });
     }
     extensions
@@ -303,6 +304,7 @@ pub fn scan_mcp_servers(adapter: &dyn AgentAdapter) -> Vec<Extension> {
                 install_meta: None,
                 scope: ConfigScope::Global,
                 mcp_transport: Some(server.transport),
+                pinned: false,
             }
         })
         .collect()
@@ -474,6 +476,7 @@ pub fn scan_hooks(adapter: &dyn AgentAdapter) -> Vec<Extension> {
                         install_meta: None,
                         scope: ConfigScope::Global,
                         mcp_transport: None,
+                        pinned: false,
                     }
                 })
         })
@@ -593,6 +596,7 @@ fn plugin_to_extension(
         install_meta: None,
         scope,
         mcp_transport: None,
+        pinned: false,
     }
 }
 
@@ -992,6 +996,7 @@ fn scan_cli_binaries(
             install_meta: None,
             scope: ConfigScope::Global,
             mcp_transport: None,
+            pinned: false,
         });
     }
 
@@ -1237,6 +1242,7 @@ pub fn scan_project_extensions(
                 install_meta: None,
                 scope: scope.clone(),
                 mcp_transport: Some(server.transport),
+                pinned: false,
             });
         }
     }
@@ -1282,6 +1288,7 @@ pub fn scan_project_extensions(
                     install_meta: None,
                     scope: scope.clone(),
                     mcp_transport: None,
+                    pinned: false,
                 });
             }
         }

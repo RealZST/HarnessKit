@@ -1564,6 +1564,7 @@ mod tests {
             install_meta: None,
             scope: ConfigScope::Global,
             mcp_transport: None,
+            pinned: false,
         };
         store.insert_extension(&ext).unwrap();
 
@@ -1601,6 +1602,7 @@ mod tests {
             install_meta: None,
             scope: ConfigScope::Global,
             mcp_transport: None,
+            pinned: false,
         }
     }
 
@@ -1747,6 +1749,7 @@ mod tests {
             install_meta: None,
             scope: ConfigScope::Global,
             mcp_transport: None,
+            pinned: false,
         };
         store.insert_extension(&ext).unwrap();
 
@@ -2289,6 +2292,7 @@ mod tests {
             install_meta: None,
             scope: ConfigScope::Global,
             mcp_transport: None,
+            pinned: false,
         }
     }
 
@@ -3491,6 +3495,7 @@ mod tests {
             install_meta: None,
             scope,
             mcp_transport: None,
+            pinned: false,
         };
         store
             .insert_extension(&make_ext(

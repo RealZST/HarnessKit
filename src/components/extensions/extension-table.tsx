@@ -6,7 +6,7 @@ import {
   type SortingState,
   useReactTable,
 } from "@tanstack/react-table";
-import { ChevronDown, ChevronUp } from "lucide-react";
+import { ChevronDown, ChevronUp, Pin } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
@@ -22,6 +22,8 @@ import { useAgentStore } from "@/stores/agent-store";
 import {
   compareScopes,
   enabledAgentSet,
+  hasUpdate,
+  isPinned,
   scopedName,
   visibleAgents,
 } from "@/stores/extension-helpers";
@@ -141,9 +143,6 @@ export function ExtensionTable({
         cell: (info) => {
           const ext = info.row.original;
           const statuses = useExtensionStore.getState().updateStatuses;
-          const hasUpdate = ext.instances.some(
-            (inst) => statuses.get(inst.id)?.status === "update_available",
-          );
           const displayName = extensionDisplayName(ext.kind, ext.name);
           // Column sizing: the minmax(0, max-content) grid wants the full name
           // but can shrink to nothing, and the hidden sizer below keeps the
@@ -154,7 +153,7 @@ export function ExtensionTable({
             <div className="font-medium">
               <span className="grid grid-cols-[minmax(0,max-content)]">
                 <span className="flex items-center gap-2">
-                  {hasUpdate && (
+                  {hasUpdate(ext, statuses) && (
                     <span
                       className="inline-block h-2 w-2 shrink-0 rounded-full bg-primary"
                       title={t("table.updateAvailable")}
@@ -163,6 +162,20 @@ export function ExtensionTable({
                   <span className="min-w-0 truncate" title={ext.name}>
                     {displayName}
                   </span>
+                  {/* 1px lower than centre: the pin's weight is in its head,
+                      so centred it looks high next to lowercase text. */}
+                  {isPinned(ext) && (
+                    <span
+                      className="shrink-0 translate-y-px"
+                      title={t("table.pinned")}
+                    >
+                      <Pin
+                        size={12}
+                        className="text-primary"
+                        fill="currentColor"
+                      />
+                    </span>
+                  )}
                   {scope.type === "all" && <ProjectTag scope={ext.scope} />}
                 </span>
               </span>

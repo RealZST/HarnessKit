@@ -8,7 +8,7 @@ import { ExtensionFilters } from "@/components/extensions/extension-filters";
 import { ExtensionTable } from "@/components/extensions/extension-table";
 import { useScope } from "@/hooks/use-scope";
 import { useAgentStore } from "@/stores/agent-store";
-import { inScope } from "@/stores/extension-helpers";
+import { hasUpdate, inScope, pendingUpdates } from "@/stores/extension-helpers";
 import { useExtensionStore } from "@/stores/extension-store";
 import { useProjectStore } from "@/stores/project-store";
 import {
@@ -127,20 +127,17 @@ export default function ExtensionsPage() {
   const updateAll = useExtensionStore((s) => s.updateAll);
   const updatingAll = useExtensionStore((s) => s.updatingAll);
   const updateStatuses = useExtensionStore((s) => s.updateStatuses);
-  const grouped = useExtensionStore((s) => s.grouped);
   const [showBulkInstall, setShowBulkInstall] = useState(false);
-  const updatesAvailable = useMemo(() => {
-    return grouped().filter((g) =>
-      g.instances.some(
-        (inst) => updateStatuses.get(inst.id)?.status === "update_available",
-      ),
-    ).length;
-  }, [updateStatuses, grouped]);
   const data = useExtensionStore((s) => s.filtered());
   // Over every group, not the filtered view: a row selected before a filter
-  // hid it is still selected (batch enable/disable reads the same set).
-  // `grouped()` is cached by reference, so this follows the store.
+  // hid it is still selected (batch enable/disable reads the same set), and
+  // an update is pending whatever the filter shows. `grouped()` is cached by
+  // reference, so this follows the store.
   const allGroups = useExtensionStore((s) => s.grouped());
+  const updatesPending = useMemo(
+    () => pendingUpdates(allGroups, updateStatuses).length,
+    [allGroups, updateStatuses],
+  );
   const selectedGroups = useMemo(
     () => allGroups.filter((g) => selectedIds.has(g.groupKey)),
     [allGroups, selectedIds],
@@ -196,12 +193,7 @@ export default function ExtensionsPage() {
                   const statuses = state.updateStatuses;
                   const count = state
                     .grouped()
-                    .filter((g) =>
-                      g.instances.some(
-                        (inst) =>
-                          statuses.get(inst.id)?.status === "update_available",
-                      ),
-                    ).length;
+                    .filter((g) => hasUpdate(g, statuses)).length;
                   toast.success(
                     count > 0
                       ? t("page.updatesAvailable", { count })
@@ -218,7 +210,7 @@ export default function ExtensionsPage() {
               />
               {checkingUpdates ? t("page.checking") : t("page.checkUpdates")}
             </button>
-            {updatesAvailable > 0 && (
+            {updatesPending > 0 && (
               <button
                 onClick={() => {
                   updateAll().then((n) => {
@@ -227,7 +219,7 @@ export default function ExtensionsPage() {
                   });
                 }}
                 disabled={updatingAll}
-                title={t("page.updatesAvailable", { count: updatesAvailable })}
+                title={t("page.updatesAvailable", { count: updatesPending })}
                 className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-primary/30 bg-primary/10 px-3 py-1.5 text-xs font-medium text-primary shadow-sm transition-[background-color,box-shadow] duration-200 hover:bg-primary/20 hover:shadow-md disabled:opacity-50"
               >
                 <ArrowDownCircle
@@ -236,7 +228,7 @@ export default function ExtensionsPage() {
                 />
                 {updatingAll
                   ? t("page.updating")
-                  : t("page.updateAll", { count: updatesAvailable })}
+                  : t("page.updateAll", { count: updatesPending })}
               </button>
             )}
           </div>

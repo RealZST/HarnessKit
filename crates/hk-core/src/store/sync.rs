@@ -105,9 +105,9 @@ impl Store {
     /// cases: it sits in the same scope, or the pruned row was retired and
     /// this sync created the other one (`known_before` lacks it). That row
     /// then inherits what the store held: install_meta (provenance and update
-    /// checks) and tags where it has none, and the pack. Any other row of the
-    /// file is another copy, such as one plugin in Global and in a project,
-    /// and keeps its own.
+    /// checks) and tags where it has none, the pack and the pin. Any other row
+    /// of the file is another copy, such as one plugin in Global and in a
+    /// project, and keeps its own.
     fn prune_stale_rows(
         tx: &rusqlite::Transaction<'_>,
         extensions: &[Extension],
@@ -231,7 +231,8 @@ impl Store {
                              SET tags_json = CASE WHEN tags_json = '[]'
                                              THEN (SELECT tags_json FROM extensions WHERE id = ?1)
                                              ELSE tags_json END,
-                                 pack = {pack}
+                                 pack = {pack},
+                                 pinned = MAX(pinned, (SELECT pinned FROM extensions WHERE id = ?1))
                              WHERE id = ?2"
                         ),
                         params![id, successor.id],
@@ -505,6 +506,21 @@ mod tests {
             "Disabled extension should not be deleted by sync"
         );
         assert!(!fetched.unwrap().enabled);
+    }
+    #[test]
+    fn test_a_pin_outlives_a_rescan_until_it_is_removed() {
+        let (store, _dir) = test_store();
+        let ext = sample_extension();
+        store.insert_extension(&ext).unwrap();
+        let ids = std::slice::from_ref(&ext.id);
+        store.set_pinned(ids, true).unwrap();
+
+        // What a scan reports is never pinned: the pin is only in the store.
+        store.sync_extensions(std::slice::from_ref(&ext)).unwrap();
+        assert!(store.get_extension(&ext.id).unwrap().unwrap().pinned);
+
+        store.set_pinned(ids, false).unwrap();
+        assert!(!store.get_extension(&ext.id).unwrap().unwrap().pinned);
     }
     #[test]
     fn test_stale_row_should_prune_decision() {
@@ -894,7 +910,7 @@ mod tests {
         );
     }
     #[test]
-    fn test_sync_reassignment_carries_tags_and_pack_to_the_new_row() {
+    fn test_sync_reassignment_carries_tags_pack_and_pin_to_the_new_row() {
         let (store, dir) = test_store();
         let (mut old, mut new) = reassigned_skill_rows(dir.path());
         old.tags = vec!["work".into()];
@@ -902,12 +918,16 @@ mod tests {
         new.pack = Some("scanned/pack".into());
         old.pack = Some("team/pack".into());
         store.insert_extension(&old).unwrap();
+        store
+            .set_pinned(std::slice::from_ref(&old.id), true)
+            .unwrap();
 
         store.sync_extensions(std::slice::from_ref(&new)).unwrap();
 
         let moved = store.get_extension(&new.id).unwrap().unwrap();
         assert_eq!(moved.tags, vec!["work".to_string()]);
         assert_eq!(moved.pack.as_deref(), Some("team/pack"));
+        assert!(moved.pinned);
     }
     #[test]
     fn test_sync_reassignment_fills_a_duplicate_row_left_by_an_earlier_version() {

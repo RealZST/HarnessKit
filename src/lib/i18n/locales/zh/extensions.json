@@ -26,6 +26,8 @@
     "failedUpdate": "更新 {{name}} 失败：{{msg}}",
     "noLongerAvailable_one": "{{names}} 在远程仓库中已不再可用",
     "noLongerAvailable_other": "{{names}} 在远程仓库中已不再可用",
+    "pinnedHeld_one": "{{names}} 已固定版本，未更新",
+    "pinnedHeld_other": "{{names}} 已固定版本，未更新",
     "mcpSecretsRedacted": "MCP“{{name}}”：{{keys}} 为占位符，请填入真实值"
   },
   "table": {
@@ -40,6 +42,7 @@
       "status": "状态"
     },
     "updateAvailable": "有可用更新",
+    "pinned": "版本已固定，不会被更新",
     "toggle": "切换 {{name}}",
     "enabled": "已启用",
     "disabled": "已禁用",
@@ -119,6 +122,11 @@
     "update": "更新",
     "updated": "{{name}} 已更新",
     "updateFailed": "更新失败： {{msg}}",
+    "updateHeld": "有可用更新，取消固定后方可更新",
+    "pinTooltip": "固定版本：取消固定前，此 skill 不会被更新",
+    "unpinTooltip": "版本已固定，不会被更新。点击取消固定",
+    "pinnedToast": "已固定版本：{{name}} 不会被更新",
+    "unpinnedToast": "已取消固定：{{name}} 可再次更新",
     "close": "关闭扩展详情"
   },
   "install": {

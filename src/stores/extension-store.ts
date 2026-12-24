@@ -23,6 +23,9 @@ import {
   findCliChildren,
   getCachedFiltered,
   getCachedGroups,
+  hasUpdate,
+  isPinned,
+  pendingUpdates,
 } from "./extension-helpers";
 import { useScopeStore } from "./scope-store";
 import { toast } from "./toast-store";
@@ -132,6 +135,7 @@ interface ExtensionState {
   fetchTags: () => Promise<void>;
   updateTags: (groupKey: string, tags: string[]) => Promise<void>;
   updatePack: (groupKey: string, pack: string | null) => Promise<void>;
+  setPinned: (groupKey: string, pinned: boolean) => Promise<void>;
   fetchPacks: () => Promise<void>;
   installPairs: (
     pairs: InstallPair[],
@@ -287,6 +291,21 @@ export const useExtensionStore = create<ExtensionState>((set, get) => ({
       ),
     }));
     get().fetchTags();
+  },
+
+  async setPinned(groupKey, pinned) {
+    const group = get()
+      .grouped()
+      .find((g) => g.groupKey === groupKey);
+    if (!group) return;
+    const ids = group.instances.map((e) => e.id);
+    await api.setPinned(ids, pinned);
+    const idSet = new Set(ids);
+    set((s) => ({
+      extensions: s.extensions.map((e) =>
+        idSet.has(e.id) ? { ...e, pinned } : e,
+      ),
+    }));
   },
 
   async updatePack(groupKey, pack) {
@@ -550,29 +569,20 @@ export const useExtensionStore = create<ExtensionState>((set, get) => ({
   },
 
   async updateAll() {
-    // Deduplicate: only update one instance per group (same skill across agents)
     const groups = get().grouped();
     const updateStatuses = get().updateStatuses;
-    const toUpdate: { groupName: string; id: string; siblingIds: string[] }[] =
-      [];
-    for (const group of groups) {
-      const updatableInst = group.instances.find(
-        (inst) => updateStatuses.get(inst.id)?.status === "update_available",
-      );
-      if (updatableInst) {
-        toUpdate.push({
-          groupName: group.name,
-          id: updatableInst.id,
-          siblingIds: group.instances.map((i) => i.id),
-        });
-      }
-    }
+    const toUpdate = pendingUpdates(groups, updateStatuses);
     if (toUpdate.length === 0) return 0;
+    const heldNames = groups
+      .filter((g) => isPinned(g) && hasUpdate(g, updateStatuses))
+      .map((g) => g.name);
     set({ updatingAll: true });
     let updated = 0;
     try {
       const skippedNames: string[] = [];
-      for (const { groupName, id, siblingIds } of toUpdate) {
+      for (const { group, id } of toUpdate) {
+        const groupName = group.name;
+        const siblingIds = group.instances.map((i) => i.id);
         try {
           const result = await api.updateExtension(id);
           if (result.skipped) {
@@ -610,6 +620,14 @@ export const useExtensionStore = create<ExtensionState>((set, get) => ({
           i18n.t("extensions:page.noLongerAvailable", {
             count: skippedNames.length,
             names: skippedNames.join(", "),
+          }),
+        );
+      }
+      if (heldNames.length > 0) {
+        toast.info(
+          i18n.t("extensions:page.pinnedHeld", {
+            count: heldNames.length,
+            names: heldNames.join(", "),
           }),
         );
       }

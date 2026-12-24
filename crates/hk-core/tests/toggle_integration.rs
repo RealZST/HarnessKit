@@ -111,6 +111,7 @@ fn test_disabled_mcp_survives_rescan() {
         install_meta: None,
         scope: ConfigScope::Global,
         mcp_transport: None,
+        pinned: false,
     };
     store.insert_extension(&ext).unwrap();
     store.set_enabled("mcp-test", false).unwrap();
@@ -172,6 +173,7 @@ fn test_shared_skill_sibling_detection() {
         install_meta: None,
         scope: ConfigScope::Global,
         mcp_transport: None,
+        pinned: false,
     };
     store.insert_extension(&ext1).unwrap();
 
@@ -228,6 +230,7 @@ fn sample_plugin(id: &str, agent: &str) -> Extension {
         install_meta: None,
         scope: ConfigScope::Global,
         mcp_transport: None,
+        pinned: false,
     }
 }
 

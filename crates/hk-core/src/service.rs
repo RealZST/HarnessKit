@@ -1670,6 +1670,7 @@ mod tests {
             cli_parent_id: None,
             cli_meta: None,
             mcp_transport: None,
+            pinned: false,
         }
     }
 
@@ -2291,6 +2292,7 @@ mod tests {
             install_meta: Some(install_meta.clone()),
             scope: ConfigScope::Global,
             mcp_transport: None,
+            pinned: false,
         };
         store.lock().insert_extension(&source_ext).unwrap();
 
@@ -2396,6 +2398,7 @@ mod tests {
             install_meta: None,
             scope: ConfigScope::Global,
             mcp_transport: None,
+            pinned: false,
         };
         store.lock().insert_extension(&source_ext).unwrap();
 
@@ -2520,6 +2523,7 @@ mod tests {
                 install_meta: Some(install_meta.clone()),
                 scope: ConfigScope::Global,
                 mcp_transport: None,
+                pinned: false,
             })
             .unwrap();
 

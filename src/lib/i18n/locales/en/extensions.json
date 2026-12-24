@@ -26,6 +26,8 @@
     "failedUpdate": "Failed to update {{name}}: {{msg}}",
     "noLongerAvailable_one": "{{names}} is no longer available in the remote repository",
     "noLongerAvailable_other": "{{names}} are no longer available in their remote repositories",
+    "pinnedHeld_one": "{{names}} is pinned and was not updated",
+    "pinnedHeld_other": "{{names}} are pinned and were not updated",
     "mcpSecretsRedacted": "MCP \"{{name}}\": {{keys}} are placeholders — set real values"
   },
   "table": {
@@ -40,6 +42,7 @@
       "status": "Status"
     },
     "updateAvailable": "Update available",
+    "pinned": "Version pinned: won't be updated",
     "toggle": "Toggle {{name}}",
     "enabled": "enabled",
     "disabled": "disabled",
@@ -119,6 +122,11 @@
     "update": "Update",
     "updated": "{{name}} updated",
     "updateFailed": "Update failed: {{msg}}",
+    "updateHeld": "Update available. Unpin to update",
+    "pinTooltip": "Pin version: this skill won't be updated until you unpin it",
+    "unpinTooltip": "Version pinned: this skill won't be updated. Click to unpin",
+    "pinnedToast": "Version pinned: {{name}} won't be updated",
+    "unpinnedToast": "Unpinned: {{name}} can be updated again",
     "close": "Close extension details"
   },
   "install": {

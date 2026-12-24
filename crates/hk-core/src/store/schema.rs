@@ -1,4 +1,4 @@
-//! Connection lifecycle: open, schema migrations v1-v10, version queries.
+//! Connection lifecycle: open, schema migrations v1-v11, version queries.
 
 use super::*;
 
@@ -123,6 +123,9 @@ impl Store {
         }
         if current_version < 10 {
             self.migrate_v10()?;
+        }
+        if current_version < 11 {
+            self.migrate_v11()?;
         }
 
         // Update schema version to latest
@@ -353,6 +356,14 @@ impl Store {
         if let Err(e) = self.seed_repositories_from_installed_skills() {
             eprintln!("[harnesskit] Migration warning: could not seed repositories — {e}");
         }
+        Ok(())
+    }
+    /// Schema v11: the `pinned` column, set by the user on skills that updates
+    /// should leave alone.
+    fn migrate_v11(&self) -> Result<(), HkError> {
+        self.migrate_add_column(
+            "ALTER TABLE extensions ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0",
+        );
         Ok(())
     }
     /// Schema v6: drop `kits.refreshed_at`. Kits are immutable snapshots.

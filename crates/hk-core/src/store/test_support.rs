@@ -38,5 +38,6 @@ pub fn sample_extension() -> Extension {
         install_meta: None,
         scope: ConfigScope::Global,
         mcp_transport: None,
+        pinned: false,
     }
 }

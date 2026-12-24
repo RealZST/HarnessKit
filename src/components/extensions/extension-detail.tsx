@@ -82,6 +82,7 @@ export function ExtensionDetail() {
   const toggle = useExtensionStore((s) => s.toggle);
   const updateStatuses = useExtensionStore((s) => s.updateStatuses);
   const updateExtension = useExtensionStore((s) => s.updateExtension);
+  const setPinned = useExtensionStore((s) => s.setPinned);
   const updatePack = useExtensionStore((s) => s.updatePack);
   const installPairs = useExtensionStore((s) => s.installPairs);
   const deleteInstances = useExtensionStore((s) => s.deleteInstances);
@@ -350,6 +351,7 @@ export function ExtensionDetail() {
         group={group}
         updateStatuses={updateStatuses}
         updateExtension={updateExtension}
+        setPinned={setPinned}
         onClose={() => setSelectedId(null)}
       />
 
