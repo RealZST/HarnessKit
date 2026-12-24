@@ -3253,7 +3253,7 @@ fn write_json(path: &Path, value: &serde_json::Value) -> Result<(), HkError> {
 }
 
 /// Write content to a file atomically: write to a temp file, then rename.
-fn atomic_write(path: &Path, content: &str) -> Result<(), HkError> {
+pub(crate) fn atomic_write(path: &Path, content: &str) -> Result<(), HkError> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }

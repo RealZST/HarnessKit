@@ -1311,6 +1311,9 @@ pub struct ScanResult {
     /// Ids of rows the scan knows to be wrong, not merely absent: the Global
     /// row of a plugin its agent records for projects only.
     pub retired_ids: Vec<String>,
+    /// Every scanned adapter's `vendor_baseline_packs`. A row's built-in mark
+    /// is the scan's to give and to take back.
+    pub built_in_packs: Vec<String>,
 }
 
 /// Scan all extensions from all detected agents.
@@ -1321,11 +1324,13 @@ pub fn scan_all(adapters: &[Box<dyn AgentAdapter>], projects: &[(String, String)
     let mut all = Vec::new();
     let mut scanned_agents = Vec::new();
     let mut retired_ids = Vec::new();
+    let mut built_in_packs = Vec::new();
     for adapter in adapters {
         if !adapter.detect() {
             continue;
         }
         scanned_agents.push(adapter.name().to_string());
+        built_in_packs.extend(adapter.vendor_baseline_packs());
         retired_ids.extend(
             adapter
                 .plugins_without_global_install()
@@ -1399,6 +1404,7 @@ pub fn scan_all(adapters: &[Box<dyn AgentAdapter>], projects: &[(String, String)
         extensions: all,
         scanned_agents,
         retired_ids,
+        built_in_packs,
     }
 }
 

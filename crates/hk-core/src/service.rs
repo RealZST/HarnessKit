@@ -55,7 +55,7 @@ pub fn post_install_sync(
                 // is correct here (we DO want stale global rows for this agent
                 // to be cleaned up).
                 let exts = scanner::scan_adapter(a.as_ref());
-                store.sync_extensions_for_agent(a.name(), &exts)?;
+                store.sync_extensions_for_agent(a.name(), &exts, &a.vendor_baseline_packs())?;
                 extensions.extend(exts);
             }
             ConfigScope::Project { name, path } => {
@@ -122,7 +122,11 @@ pub fn post_install_sync(
             match target_scope {
                 ConfigScope::Global => {
                     let exts = scanner::scan_adapter(sibling.as_ref());
-                    store.sync_extensions_for_agent(&sibling_name, &exts)?;
+                    store.sync_extensions_for_agent(
+                        &sibling_name,
+                        &exts,
+                        &sibling.vendor_baseline_packs(),
+                    )?;
                     extensions.extend(exts);
                 }
                 ConfigScope::Project { name, path } => {
@@ -949,6 +953,18 @@ pub fn delete_extension(
                     } else {
                         format!("{}@{}", plugin.name, plugin.source)
                     };
+                    // The adapter is asked before any branch below removes
+                    // anything, so a plugin that ships with its agent is
+                    // refused for every agent alike.
+                    let removal = adapter.plugin_removal(&plugin);
+                    if removal == crate::adapter::PluginRemoval::Shipped {
+                        return Err(HkError::Validation(format!(
+                            "'{}' ships with {} — it is not HarnessKit's to delete. \
+                             Disable it instead.",
+                            ext.name,
+                            adapter.name()
+                        )));
+                    }
                     if adapter.name() == "claude" {
                         match &ext.scope {
                             ConfigScope::Global => deployer::remove_plugin_entry(
@@ -1053,28 +1069,14 @@ pub fn delete_extension(
                                 )?;
                             }
                         }
-                    } else {
-                        // Everyone else answers through the adapter, so an
-                        // agent whose plugins are not simply directories is
-                        // never handed to the file fallback below.
-                        match adapter.plugin_removal(&plugin) {
-                            crate::adapter::PluginRemoval::Shipped => {
-                                return Err(HkError::Validation(format!(
-                                    "'{}' ships with {} — it is not HarnessKit's to delete. \
-                                     Disable it instead.",
-                                    ext.name,
-                                    adapter.name()
-                                )));
-                            }
-                            crate::adapter::PluginRemoval::Command { program, args } => {
-                                run_agent_uninstall(&program, &args)?;
-                            }
-                            crate::adapter::PluginRemoval::Files => {
-                                if let Some(ref path) = plugin.path {
-                                    remove_path(path)?;
-                                }
-                            }
-                        }
+                    } else if let crate::adapter::PluginRemoval::Command { program, args } = removal
+                    {
+                        // An agent whose plugins are not simply directories
+                        // names its own uninstaller, and is never handed to
+                        // the file fallback below.
+                        run_agent_uninstall(&program, &args)?;
+                    } else if let Some(ref path) = plugin.path {
+                        remove_path(path)?;
                     }
                 }
             }

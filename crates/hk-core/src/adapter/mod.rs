@@ -1,6 +1,7 @@
 pub mod antigravity;
 pub mod claude;
 pub mod codex;
+mod codex_remote;
 pub mod copilot;
 pub mod cursor;
 pub mod dsh;
@@ -468,7 +469,8 @@ pub struct PluginEntry {
     /// dsh is the case that needs it: every row it reports comes from a bundle
     /// package (`@deepseek-ai/dsh-base`, `@deepseek-ai/dsh-web-app`) named in
     /// the profile manifest, and none of them is a git checkout, so the whole
-    /// vendor baseline would otherwise report no source at all. `None` for
+    /// vendor baseline would otherwise report no source at all. Codex sets it
+    /// for a plugin that comes with the app. `None` for
     /// adapters that have nothing to add, which leaves the git-URL derivation
     /// untouched.
     pub pack: Option<String>,
@@ -685,11 +687,13 @@ pub trait AgentAdapter: Send + Sync {
     fn plugin_removal(&self, _plugin: &PluginEntry) -> PluginRemoval {
         PluginRemoval::Files
     }
-    /// Packs whose plugins ship WITH the agent and therefore can never be
-    /// removed — the `PluginRemoval::Shipped` set, exposed through
-    /// `AgentCapabilities` so the UI disables delete on exactly the rows the
+    /// Packs that mark a plugin as one that came WITH the agent and therefore
+    /// can never be removed: `plugin_removal` answers `Shipped` for a plugin
+    /// carrying one, and an adapter gives one to those plugins only. Exposed
+    /// through `AgentCapabilities` so the UI disables delete on the rows the
     /// backend refuses. Empty for agents whose baseline is compiled in and so
-    /// never appears as an extension at all, which is every agent but dsh.
+    /// never appears as an extension at all, which is every agent but dsh and
+    /// Codex.
     fn vendor_baseline_packs(&self) -> Vec<String> {
         vec![]
     }
@@ -1308,13 +1312,14 @@ mod tests {
                 caps.global_hook_install, global_hook,
                 "{name} global_hook_install"
             );
-            // Only dsh surfaces its own baseline as extensions; everyone
-            // else compiles theirs in, so nothing is greyed out or hidden.
-            // A new non-empty list here changes the Extensions list for that
-            // agent, which should be a deliberate edit, not a surprise.
+            // Only dsh and Codex surface their own baseline as extensions;
+            // everyone else compiles theirs in, so nothing is greyed out or
+            // hidden. A new non-empty list here changes the Extensions list
+            // for that agent, which should be a deliberate edit, not a
+            // surprise.
             assert_eq!(
                 caps.vendor_baseline_packs.is_empty(),
-                name != "dsh",
+                !matches!(name, "dsh" | "codex"),
                 "{name} vendor_baseline_packs"
             );
         }

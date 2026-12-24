@@ -15,6 +15,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import { AgentCard } from "@/components/shared/agent-card";
+import { shippedPacks } from "@/lib/agent-capabilities";
 import { api } from "@/lib/invoke";
 import type { AgentDetail, DashboardStats } from "@/lib/types";
 import { agentDisplayName, formatRelativeTime, sortAgents } from "@/lib/types";
@@ -235,7 +236,7 @@ export default function OverviewPage() {
   // same helper, same order — so the three headline counts agree.
   const visibleGroups = useMemo(() => {
     const enabled = enabledAgentSet(agents);
-    const groups = buildGroups(extensions);
+    const groups = buildGroups(extensions, shippedPacks(agents));
     return enabled
       ? groups.filter((g) => groupHasEnabledAgent(g, enabled))
       : groups;

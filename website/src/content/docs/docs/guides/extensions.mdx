@@ -52,7 +52,7 @@ Each row is one extension in one scope. The same skill on three agents is one ro
 
 - **Filter.** Pick a kind, an agent in **All Agents**, or a source in **All Sources**. Extensions from the same repository form a pack, and each pack is a source.
 - **Search.** The search box matches names and descriptions.
-- **Hide built-in.** This button appears only when DeepSeek Harness's built-in extensions are present, and hides them.
+- **Hide built-in.** This button appears only when built-in extensions are present, and hides them. These are DeepSeek Harness's own extensions and the plugins that come with the Codex app.
 - **Sort.** Click a column header to sort by it. The **Permissions** column doesn't sort.
 - **Audit.** This column shows the trust score, or `--` if the extension hasn't been audited yet. See [Security audit](/docs/guides/audit/).
 
@@ -131,7 +131,7 @@ Click **Delete...** at the bottom of the detail panel.
 - **Pick copies.** For a skill, each folder on disk is one item, labelled with the agents that read it. A folder several agents read is marked **shared**, and deleting it removes the skill for all of them. For an MCP server, hook or plugin, each agent's copy is one item. When there are several items, pick some, or **All Items**. The list holds the copies in that row's scope.
 - **Symlinks.** If an item is a symlink, the dialog shows where it points, with a warning. If other agents have symlinks to the item, it warns that those will stop working.
 - **CLIs.** Deleting a CLI uninstalls it. HarnessKit removes the skills and MCP servers that came with it and deletes the binary file, without running a package manager. The dialog lists both first.
-- **Built-in plugins.** DeepSeek Harness's built-in plugins can be disabled but not deleted, so their **Delete...** button is greyed out.
+- **Built-in plugins.** A plugin that comes with DeepSeek Harness or the Codex app can be disabled but not deleted, so its **Delete...** button is greyed out.
 
 You delete one extension at a time. The bar for selected rows has no delete.
 

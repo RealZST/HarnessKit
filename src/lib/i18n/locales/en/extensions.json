@@ -86,6 +86,7 @@
     "editSource": "Edit source",
     "bindSourceSuccess": "Source bound — will be included in next Check Updates",
     "bindSourceInvalid": "Please enter owner/repo or a GitHub URL (e.g. anthropics/skills)",
+    "builtinSource": "Built-in: {{pack}}",
     "info": "Info",
     "removedFromRepo": "No longer available in the repository",
     "updateCheckFailed": "Update check failed: {{message}}",
