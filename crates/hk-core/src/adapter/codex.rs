@@ -725,15 +725,27 @@ command = "z"
         assert_eq!(built_in(), ["browser"]);
 
         // A directory fetched before the plugins were installed says nothing
-        // of them, and a workspace's own list is not the directory.
+        // of them. Nor does a later list that is not the whole directory: a
+        // workspace's own, an empty one, or a part of the directory, which is
+        // smaller than the whole.
         fetch("directory.json", "GLOBAL", &[GITHUB], installed - hour);
         fetch("workspace.json", "WORKSPACE", &["plugin_other"], now);
+        fetch("empty.json", "USER", &[], now);
+        fetch("part.json", "GLOBAL", &["plugin_x"], now);
         assert_eq!(built_in(), ["browser"]);
 
-        // Nor does the directory beside a list that cannot be read.
+        // Nor does the directory beside a list that cannot be read: one of a
+        // later layout, or one whose first plugin does not show its scope
+        // where this layout keeps it.
         fetch("directory.json", "GLOBAL", &[GITHUB], now);
-        fs::write(lists.join("later.json"), r#"{"schema_version": 2}"#).unwrap();
-        assert_eq!(built_in(), ["browser"]);
+        let scope_out_of_sight = format!(
+            r#"{{"schema_version": 1, "plugins": [{{"icon": "{}", "scope": "GLOBAL"}}]}}"#,
+            "x".repeat(5000)
+        );
+        for unreadable in [r#"{"schema_version": 2}"#, scope_out_of_sight.as_str()] {
+            fs::write(lists.join("later.json"), unreadable).unwrap();
+            assert_eq!(built_in(), ["browser"]);
+        }
 
         // Of the plugins the directory does not offer, only OpenAI's own is
         // taken for one the app installed.
