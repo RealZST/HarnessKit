@@ -29,6 +29,7 @@ import {
   INSTALLABLE_KINDS,
   installBlockReason,
   isVendorBaseline,
+  shippedPacks,
 } from "@/lib/agent-capabilities";
 import { copyPathToClipboard } from "@/lib/copy-path";
 import i18n from "@/lib/i18n";
@@ -322,6 +323,11 @@ export function ExtensionDetail() {
 
   if (!group) return null;
 
+  // A plugin that ships with its agent: the agent is its source, and it has
+  // no delete, because the backend refuses to remove what is part of the
+  // agent.
+  const shipped = isVendorBaseline(group.pack, shippedPacks(agents));
+
   // Find CLI parent for child extensions (by cli_parent_id or matching pack)
   const cliParent =
     group.kind !== "cli"
@@ -456,15 +462,28 @@ export function ExtensionDetail() {
           >
             {group.enabled ? t("detail.enabled") : t("detail.disabled")}
           </button>
-          {/* Source pill — three-state machine:
-           * 1. editing: input box (autofocus, Esc cancels, blur commits)
-           * 2. bound (any source URL or pack): GitHub link chip + edit icon
-           * 3. empty: "+ Bind source" CTA button that enters edit mode.
+          {/* Source pill — four states:
+           * 1. shipped: a plain "built-in" label. The pack is the agent's own
+           *    bundle or marketplace, not a repository to link to or rebind.
+           * 2. editing: input box (autofocus, Esc cancels, blur commits)
+           * 3. bound (any source URL or pack): GitHub link chip + edit icon
+           * 4. empty: "+ Bind source" CTA button that enters edit mode.
            * The bound link's text is `owner/repo`, derived in groupOwnerRepo
            * from pack → source.url → install_meta.url (union of every place
            * source info can live in our data model).
            */}
           {(() => {
+            if (shipped) {
+              const label = t("detail.builtinSource", { pack: group.pack });
+              return (
+                <span
+                  className="min-w-0 flex-1 truncate rounded-full bg-muted/50 px-2.5 py-1 text-xs text-muted-foreground"
+                  title={label}
+                >
+                  {label}
+                </span>
+              );
+            }
             const ownerRepo = groupOwnerRepo(group, extensions);
             if (editingPack) {
               // Try to commit `raw` as a new pack value. Returns whether the
@@ -930,37 +949,24 @@ export function ExtensionDetail() {
 
         {/* 10. Delete trigger */}
         <div className="mt-4">
-          {(() => {
-            // A plugin that ships with its agent has no delete: the backend
-            // refuses it, because removing the files would leave the agent's
-            // own manifests naming a package that is gone.
-            const shipped = isVendorBaseline(
-              group.pack,
-              agents.flatMap(
-                (a) => a.capabilities?.vendor_baseline_packs ?? [],
-              ),
-            );
-            return (
-              <button
-                onClick={() => setShowDelete(true)}
-                disabled={shipped}
-                aria-disabled={shipped}
-                title={
-                  shipped
-                    ? t("detail.deleteShippedTip", {
-                        agent: agentDisplayName(group.instances[0].agents[0]),
-                      })
-                    : undefined
-                }
-                // No `pointer-events-none`: the tip is the whole point of the
-                // disabled state, and it only appears on hover.
-                className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-destructive hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
-              >
-                <Trash2 size={12} />
-                {t("detail.deleteButton")}
-              </button>
-            );
-          })()}
+          <button
+            onClick={() => setShowDelete(true)}
+            disabled={shipped}
+            aria-disabled={shipped}
+            title={
+              shipped
+                ? t("detail.deleteShippedTip", {
+                    agent: agentDisplayName(group.instances[0].agents[0]),
+                  })
+                : undefined
+            }
+            // No `pointer-events-none`: the tip is the whole point of the
+            // disabled state, and it only appears on hover.
+            className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-destructive hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
+          >
+            <Trash2 size={12} />
+            {t("detail.deleteButton")}
+          </button>
         </div>
 
         {/* Delete confirmation dialog */}

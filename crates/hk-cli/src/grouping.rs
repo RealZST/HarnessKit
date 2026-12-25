@@ -147,16 +147,24 @@ fn scoped_key(ext: &Extension) -> String {
 /// first-seen order. The pre-pass lets a sourceless instance (an
 /// agent-discovered copy without install metadata) attach to its
 /// URL-carrying sibling instead of forming a separate row — but only when
-/// there is exactly one such sibling in the same kind/name/scope.
+/// there is exactly one such sibling in the same kind/name/scope. A built-in
+/// plugin is no such sibling: it was installed from nowhere, so a row without
+/// a source that shares its name is a plugin of the user's own.
 /// `agent_order` (adapter names in registration order) fixes the agents
-/// union's display order.
+/// union's display order, and `built_in_packs` are the packs that mark a
+/// plugin as built in (every adapter's `vendor_baseline_packs`).
 pub fn build_groups<'a>(
     extensions: &'a [Extension],
     agent_order: &[&str],
+    built_in_packs: &HashSet<String>,
 ) -> Vec<ExtensionGroup<'a>> {
     let mut url_siblings: HashMap<String, HashSet<String>> = HashMap::new();
     for ext in extensions {
-        if derive_extension_url(ext).is_some() {
+        let built_in = ext
+            .pack
+            .as_ref()
+            .is_some_and(|pack| built_in_packs.contains(pack));
+        if derive_extension_url(ext).is_some() && !built_in {
             url_siblings
                 .entry(scoped_key(ext))
                 .or_default()
@@ -273,7 +281,7 @@ mod tests {
         let sourceless = ext("c", "skill", "demo", None, global());
 
         let one_sibling = vec![with_url.clone(), sourceless.clone()];
-        assert_eq!(build_groups(&one_sibling, ORDER).len(), 1);
+        assert_eq!(build_groups(&one_sibling, ORDER, &HashSet::new()).len(), 1);
 
         // A second developer makes the sibling ambiguous: the sourceless
         // copy keeps its own row.
@@ -288,7 +296,18 @@ mod tests {
             ),
             sourceless,
         ];
-        assert_eq!(build_groups(&two_siblings, ORDER).len(), 3);
+        assert_eq!(build_groups(&two_siblings, ORDER, &HashSet::new()).len(), 3);
+    }
+
+    #[test]
+    fn a_sourceless_plugin_stays_apart_from_a_built_in_one_of_its_name() {
+        let mut built_in = ext("a", "plugin", "browser", None, global());
+        built_in.pack = Some("openai-bundled".into());
+        let own = ext("b", "plugin", "browser", None, global());
+        let built_in_packs = HashSet::from(["openai-bundled".to_string()]);
+
+        let extensions = vec![built_in, own];
+        assert_eq!(build_groups(&extensions, ORDER, &built_in_packs).len(), 2);
     }
 
     #[test]
@@ -309,7 +328,7 @@ mod tests {
                 global(),
             ),
         ];
-        let groups = build_groups(&extensions, ORDER);
+        let groups = build_groups(&extensions, ORDER, &HashSet::new());
         assert_eq!(groups.len(), 1);
         assert_eq!(groups[0].display_name(), "afplay Glass.aiff");
     }
@@ -323,7 +342,7 @@ mod tests {
             None,
             global(),
         )];
-        let groups = build_groups(&extensions, ORDER);
+        let groups = build_groups(&extensions, ORDER, &HashSet::new());
         assert_eq!(groups[0].display_name(), "notify.exe Glass.wav done.wav");
     }
 
@@ -335,7 +354,11 @@ mod tests {
                 ext("a", kind, "demo", url, global()),
                 ext("b", kind, "demo", url, project()),
             ];
-            assert_eq!(build_groups(&copies, ORDER).len(), 2, "{kind}");
+            assert_eq!(
+                build_groups(&copies, ORDER, &HashSet::new()).len(),
+                2,
+                "{kind}"
+            );
         }
     }
 }

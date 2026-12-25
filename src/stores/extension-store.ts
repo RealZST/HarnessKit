@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { shippedPacks } from "@/lib/agent-capabilities";
 import { parseError } from "@/lib/error-types";
 import i18n from "@/lib/i18n";
 import {
@@ -710,7 +711,10 @@ export const useExtensionStore = create<ExtensionState>((set, get) => ({
   },
 
   grouped() {
-    return getCachedGroups(get().extensions);
+    return getCachedGroups(
+      get().extensions,
+      shippedPacks(useAgentStore.getState().agents),
+    );
   },
 
   filtered() {

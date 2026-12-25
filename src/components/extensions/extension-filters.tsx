@@ -210,8 +210,10 @@ export function ExtensionFilters() {
           </button>
         )}
         {/* Dropdowns + search stay right-aligned, on their own line when the
-            pills leave no room. */}
-        <div className="ml-auto flex flex-wrap items-center gap-2">
+            pills leave no room. The search box gives up width first: the
+            group asks the row for the box at its narrowest, then grows into
+            whatever the row has left. */}
+        <div className="flex grow flex-wrap items-center justify-end gap-2">
           {enabledAgents.length > 0 && (
             <select
               value={agentFilter ?? ""}
@@ -245,7 +247,8 @@ export function ExtensionFilters() {
               aria-label={t("filters.filterBySource")}
               style={webSelectStyle}
               className={clsx(
-                "w-36 shrink-0 overflow-hidden text-ellipsis border border-border bg-card px-3 text-xs text-foreground focus:border-ring focus:outline-none",
+                // Wide enough for the longest built-in label in full.
+                "w-44 shrink-0 overflow-hidden text-ellipsis border border-border bg-card px-3 text-xs text-foreground focus:border-ring focus:outline-none",
                 web ? "rounded-[6px] h-[26px]" : "rounded-lg py-1.5",
               )}
             >
@@ -265,7 +268,7 @@ export function ExtensionFilters() {
               ))}
             </select>
           )}
-          <div className="relative shrink-0 w-44">
+          <div className="relative w-28 max-w-44 shrink-0 grow">
             <Search
               size={14}
               className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"

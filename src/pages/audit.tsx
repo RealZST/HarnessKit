@@ -18,6 +18,7 @@ import { Hint } from "@/components/shared/hint";
 import { ProjectTag } from "@/components/shared/project-tag";
 import { TrustBadge } from "@/components/shared/trust-badge";
 import { useScope } from "@/hooks/use-scope";
+import { shippedPacks } from "@/lib/agent-capabilities";
 import { api } from "@/lib/invoke";
 import type { ConfigScope, Extension } from "@/lib/types";
 import { formatRelativeTime, type TrustTier, trustTier } from "@/lib/types";
@@ -137,7 +138,7 @@ export default function AuditPage() {
   // grouping, minus groups that live only on switched-off agents.
   const visibleGroups = useMemo(() => {
     const enabled = enabledAgentSet(agents);
-    const groups = buildGroups(allExtensions);
+    const groups = buildGroups(allExtensions, shippedPacks(agents));
     return enabled
       ? groups.filter((g) => groupHasEnabledAgent(g, enabled))
       : groups;

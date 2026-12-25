@@ -52,9 +52,10 @@
     "emptyScope": "No extensions configured in {{scope}}",
     "emptyScopeHint": "Install from Marketplace to set up this project, or switch scope to see your global extensions.",
     "browseMarketplace": "Browse Marketplace",
-    "noFilterMatch": "No {{kind}} match your filters.",
+    "noFilterMatch": "No extensions match your filters.",
+    "noKindMatch": "No {{kind}} matches your filters.",
     "clearFilters": "Clear filters",
-    "noKindFound": "No {{kind}} found",
+    "noExtensions": "No extensions found",
     "discoverHint": "Browse the Marketplace to discover and install skills, MCP servers, and more."
   },
   "filters": {
@@ -86,6 +87,7 @@
     "editSource": "Edit source",
     "bindSourceSuccess": "Source bound — will be included in next Check Updates",
     "bindSourceInvalid": "Please enter owner/repo or a GitHub URL (e.g. anthropics/skills)",
+    "builtinSource": "Built-in: {{pack}}",
     "info": "Info",
     "removedFromRepo": "No longer available in the repository",
     "updateCheckFailed": "Update check failed: {{message}}",

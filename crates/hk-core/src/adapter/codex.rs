@@ -6,10 +6,24 @@
 // Plugins: ~/.codex/plugins/cache/{marketplace}/{plugin}/{version}/
 
 use super::{
-    AgentAdapter, HookEntry, McpFormat, McpServerEntry, McpTransport, PluginEntry, ProjectMarker,
-    RemoteMcpSchema,
+    AgentAdapter, HookEntry, McpFormat, McpServerEntry, McpTransport, PluginEntry, PluginRemoval,
+    ProjectMarker, RemoteMcpSchema, codex_remote,
 };
 use std::path::{Path, PathBuf};
+
+/// Marketplaces that ship with the Codex app. Codex registers them itself, as
+/// local marketplaces whose source is a directory it manages, so their plugins
+/// are part of the app and not something the user installed.
+const SHIPPED_MARKETPLACES: [&str; 2] = ["openai-bundled", "openai-primary-runtime"];
+
+/// Every pack a plugin that comes with Codex can carry: a marketplace that
+/// ships with the app, or the account marketplace, for a plugin the app
+/// installed there by itself.
+fn built_in_packs() -> impl Iterator<Item = &'static str> {
+    SHIPPED_MARKETPLACES
+        .into_iter()
+        .chain([codex_remote::MARKETPLACE])
+}
 
 /// Codex's built-in fallback order for project doc files. Matches Codex's
 /// own default per https://developers.openai.com/codex/guides/agents-md;
@@ -184,6 +198,20 @@ impl AgentAdapter for CodexAdapter {
     }
     fn plugin_dirs(&self) -> Vec<PathBuf> {
         vec![self.base_dir().join("plugins")]
+    }
+    fn plugin_removal(&self, plugin: &PluginEntry) -> PluginRemoval {
+        let shipped = plugin
+            .pack
+            .as_deref()
+            .is_some_and(|pack| built_in_packs().any(|built_in| built_in == pack));
+        if shipped {
+            PluginRemoval::Shipped
+        } else {
+            PluginRemoval::Files
+        }
+    }
+    fn vendor_baseline_packs(&self) -> Vec<String> {
+        built_in_packs().map(str::to_string).collect()
     }
 
     fn global_rules_files(&self) -> Vec<PathBuf> {
@@ -382,6 +410,8 @@ impl AgentAdapter for CodexAdapter {
             return vec![];
         };
         let mut entries = Vec::new();
+        // Plugins of the account marketplace, by their place in `entries`.
+        let mut account_installs = Vec::new();
         for marketplace in marketplaces.flatten() {
             if !marketplace.path().is_dir() {
                 continue;
@@ -421,6 +451,11 @@ impl AgentAdapter for CodexAdapter {
                     let Some(name) = cached_plugin_name(&version_dir.path(), &plugin_name) else {
                         continue;
                     };
+                    if marketplace_name == codex_remote::MARKETPLACE
+                        && let Some(install) = codex_remote::Install::read(&plugin.path())
+                    {
+                        account_installs.push((entries.len(), install));
+                    }
                     entries.push(PluginEntry {
                         name: name.clone(),
                         source: marketplace_name.clone(),
@@ -432,10 +467,26 @@ impl AgentAdapter for CodexAdapter {
                         installed_at: None,
                         updated_at: None,
                         base_layers: vec![],
-                        pack: None,
+                        // A pack is what marks a plugin as built in, so only
+                        // a plugin that comes with Codex has one. Those of the
+                        // account marketplace are given theirs below, once it
+                        // is known which of them the app installed.
+                        pack: SHIPPED_MARKETPLACES
+                            .contains(&marketplace_name.as_str())
+                            .then(|| marketplace_name.clone()),
                     });
                     break; // Take the latest version after sorting
                 }
+            }
+        }
+        let app_installed = codex_remote::app_installed(
+            &self.base_dir(),
+            &self.home,
+            account_installs.iter().map(|(_, install)| install),
+        );
+        for (entry, install) in &account_installs {
+            if app_installed.contains(install.id.as_str()) {
+                entries[*entry].pack = Some(codex_remote::MARKETPLACE.to_string());
             }
         }
         entries
@@ -600,6 +651,117 @@ command = "z"
         fs::remove_file(&root).unwrap();
         fs::create_dir(&root).unwrap();
         assert!(adapter.read_plugins().is_empty());
+    }
+
+    #[test]
+    fn plugins_that_come_with_codex_are_built_in_and_cannot_be_removed() {
+        use std::time::{Duration, SystemTime};
+
+        let tmp = tempfile::tempdir().unwrap();
+        let adapter = CodexAdapter::with_home(tmp.path().to_path_buf());
+        let set_modified = |path: &std::path::Path, time: SystemTime| {
+            let file = fs::File::options().write(true).open(path).unwrap();
+            file.set_modified(time).unwrap();
+        };
+        let now = SystemTime::now();
+        let hour = Duration::from_secs(3600);
+        let installed = now - hour;
+        // `pets` and `github` are OpenAI's own, `runway` is another maker's.
+        const PETS: &str = "plugin_connector_1p_pets";
+        const GITHUB: &str = "plugin_connector_1p_github";
+        const RUNWAY: &str = "plugin_asdk_app_runway";
+        create_plugin_version(tmp.path(), "openai-bundled", "browser", "1.0.0", "browser");
+        let remote = tmp
+            .path()
+            .join(".codex/plugins/cache/openai-curated-remote");
+        let install = |plugin: &str, id: &str, at: SystemTime| {
+            let record = remote
+                .join(plugin)
+                .join(".codex-remote-plugin-install.json");
+            let contents = format!(r#"{{"schema_version": 1, "remote_plugin_id": "{id}"}}"#);
+            fs::write(&record, contents).unwrap();
+            set_modified(&record, at);
+        };
+        for (plugin, id) in [("pets", PETS), ("github", GITHUB), ("runway", RUNWAY)] {
+            create_plugin_version(tmp.path(), "openai-curated-remote", plugin, "1.0.0", plugin);
+            install(plugin, id, installed);
+        }
+        let lists = tmp.path().join(".codex/cache/remote_plugin_catalog");
+        fs::create_dir_all(&lists).unwrap();
+        let fetch = |list: &str, scope: &str, offered: &[&str], fetched: SystemTime| {
+            let plugins: Vec<String> = offered
+                .iter()
+                .map(|id| format!(r#"{{"id": "{id}", "scope": "{scope}"}}"#))
+                .collect();
+            let contents = format!(
+                r#"{{"schema_version": 1, "plugins": [{}]}}"#,
+                plugins.join(", ")
+            );
+            fs::write(lists.join(list), contents).unwrap();
+            set_modified(&lists.join(list), fetched);
+        };
+        // Built in is two things at once: the plugin carries a pack the
+        // Extensions page lists as built in, and it cannot be removed.
+        let built_in = || -> Vec<String> {
+            let packs = adapter.vendor_baseline_packs();
+            let mut names = Vec::new();
+            for plugin in adapter.read_plugins() {
+                let marked = plugin
+                    .pack
+                    .as_ref()
+                    .is_some_and(|pack| packs.contains(pack));
+                let kept = adapter.plugin_removal(&plugin) == PluginRemoval::Shipped;
+                assert_eq!(marked, kept, "{}", plugin.name);
+                if marked {
+                    names.push(plugin.name);
+                }
+            }
+            names.sort();
+            names
+        };
+
+        // A marketplace that ships with the app needs nothing else. Without a
+        // directory to compare against, nothing is known of the account's.
+        assert_eq!(built_in(), ["browser"]);
+
+        // A directory fetched before the plugins were installed says nothing
+        // of them. Nor does a later list that is not the whole directory: a
+        // workspace's own, an empty one, or a part of the directory, which is
+        // smaller than the whole.
+        fetch("directory.json", "GLOBAL", &[GITHUB], installed - hour);
+        fetch("workspace.json", "WORKSPACE", &["plugin_other"], now);
+        fetch("empty.json", "USER", &[], now);
+        fetch("part.json", "GLOBAL", &["plugin_x"], now);
+        assert_eq!(built_in(), ["browser"]);
+
+        // Nor does the directory beside a list that cannot be read: one of a
+        // later layout, or one whose first plugin does not show its scope
+        // where this layout keeps it.
+        fetch("directory.json", "GLOBAL", &[GITHUB], now);
+        let scope_out_of_sight = format!(
+            r#"{{"schema_version": 1, "plugins": [{{"icon": "{}", "scope": "GLOBAL"}}]}}"#,
+            "x".repeat(5000)
+        );
+        for unreadable in [r#"{"schema_version": 2}"#, scope_out_of_sight.as_str()] {
+            fs::write(lists.join("later.json"), unreadable).unwrap();
+            assert_eq!(built_in(), ["browser"]);
+        }
+
+        // Of the plugins the directory does not offer, only OpenAI's own is
+        // taken for one the app installed.
+        fs::remove_file(lists.join("later.json")).unwrap();
+        assert_eq!(built_in(), ["browser", "pets"]);
+
+        // What was learned holds: `github` was picked from the directory even
+        // once the directory has dropped it, and `pets` was there before the
+        // directory was fetched even once Codex has updated it.
+        fetch("directory.json", "GLOBAL", &[RUNWAY], now + hour);
+        install("pets", PETS, now + hour + hour);
+        assert_eq!(built_in(), ["browser", "pets"]);
+
+        // Until the directory turns out to offer the plugin.
+        fetch("directory.json", "GLOBAL", &[PETS], now + hour + hour);
+        assert_eq!(built_in(), ["browser"]);
     }
 
     #[test]

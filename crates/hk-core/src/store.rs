@@ -77,8 +77,13 @@ fn skill_entry_path(source_path: &str) -> &Path {
 /// (missing tail columns don't error, they silently yield defaults).
 const EXTENSION_COLUMNS: &str = "id, kind, name, description, source_json, agents_json, tags_json, permissions_json, enabled, trust_score, installed_at, updated_at, category, source_path, cli_parent_id, cli_meta_json, install_type, install_url, install_url_resolved, install_branch, install_subpath, install_revision, remote_revision, checked_at, check_error, pack, scope_json, mcp_transport, pinned";
 
-/// Upsert SQL for scanner-derived extensions (18 columns, no install meta).
+/// Upsert SQL for scanner-derived extensions (no install meta).
 /// Used by the scan sync paths in `store/sync.rs`.
+///
+/// `?20` is a JSON array of the packs that mark a plugin as built in. A pack,
+/// once stored, is a source the user may have bound and so outlives a scan
+/// that finds none. A built-in pack is the adapter's mark instead: the row
+/// takes the scan's answer whenever the stored or the scanned pack is one.
 const UPSERT_EXTENSION_SQL: &str =
     "INSERT INTO extensions (id, kind, name, description, source_json, agents_json, tags_json, permissions_json, enabled, trust_score, installed_at, updated_at, category, source_path, cli_parent_id, cli_meta_json, pack, scope_json, mcp_transport)
      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)
@@ -92,7 +97,11 @@ const UPSERT_EXTENSION_SQL: &str =
        enabled = CASE WHEN extensions.disabled_config IS NULL THEN excluded.enabled ELSE extensions.enabled END,
        installed_at = extensions.installed_at,
        updated_at = excluded.updated_at,
-       pack = COALESCE(extensions.pack, excluded.pack),
+       pack = CASE
+         WHEN EXISTS (SELECT 1 FROM json_each(?20) WHERE value IN (extensions.pack, excluded.pack))
+         THEN excluded.pack
+         ELSE COALESCE(extensions.pack, excluded.pack)
+       END,
        source_path = excluded.source_path,
        cli_parent_id = excluded.cli_parent_id,
        cli_meta_json = excluded.cli_meta_json,

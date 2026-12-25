@@ -176,3 +176,23 @@ describe("ExtensionTable shift+click range select", () => {
     );
   });
 });
+
+describe("ExtensionTable empty state", () => {
+  it.each([
+    ["an agent", { agentFilter: "claude" }],
+    ["hidden built-in rows", { hideVendorBaseline: true }],
+  ])("puts an empty list down to %s and clears it on request", async (_filter, state) => {
+    const user = userEvent.setup();
+    useExtensionStore.setState(state);
+    renderTable([]);
+
+    screen.getByText("No extensions match your filters.");
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+
+    const { agentFilter, hideVendorBaseline } = useExtensionStore.getState();
+    expect({ agentFilter, hideVendorBaseline }).toEqual({
+      agentFilter: null,
+      hideVendorBaseline: false,
+    });
+  });
+});
