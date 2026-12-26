@@ -54,6 +54,7 @@ fn main() {
             commands::get_all_tags,
             commands::update_pack,
             commands::batch_update_tags,
+            commands::set_pinned,
             commands::batch_update_pack,
             commands::get_all_packs,
             commands::search_marketplace,

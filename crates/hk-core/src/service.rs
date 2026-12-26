@@ -1012,6 +1012,29 @@ pub fn delete_extension(
                                 eprintln!("Warning: failed to clean up VS Code plugin entry: {e}");
                             }
                         }
+                    } else if adapter.name() == "zcode" {
+                        // ZCode: remove the cache payload and the config key.
+                        // `plugin.name` is already the raw key
+                        // `name@marketplace` (read_plugins uses the key as-is),
+                        // so don't rebuild it from `plugin.source`.
+                        if let Some(ref path) = plugin.path {
+                            let cache_root = adapter.base_dir().join("plugins").join("cache");
+                            // path = cache/<marketplace>/<name>/<version>; remove
+                            // the per-plugin directory (all versions) when it is
+                            // actually under this adapter's cache root.
+                            let target = path
+                                .parent()
+                                .filter(|parent| {
+                                    parent.starts_with(&cache_root) && *parent != cache_root
+                                })
+                                .map(std::path::Path::to_path_buf)
+                                .unwrap_or_else(|| path.clone());
+                            remove_path(&target)?;
+                        }
+                        deployer::remove_zcode_plugin_entry(
+                            &adapter.plugin_config_path(),
+                            &plugin.name,
+                        )?;
                     } else if adapter.name() == "hermes" {
                         // Hermes: remove the plugin directory AND drop its name from
                         // config.yaml `plugins.enabled`, so no stale enabled entry is left
@@ -1670,6 +1693,7 @@ mod tests {
             cli_parent_id: None,
             cli_meta: None,
             mcp_transport: None,
+            pinned: false,
         }
     }
 
@@ -2291,6 +2315,7 @@ mod tests {
             install_meta: Some(install_meta.clone()),
             scope: ConfigScope::Global,
             mcp_transport: None,
+            pinned: false,
         };
         store.lock().insert_extension(&source_ext).unwrap();
 
@@ -2396,6 +2421,7 @@ mod tests {
             install_meta: None,
             scope: ConfigScope::Global,
             mcp_transport: None,
+            pinned: false,
         };
         store.lock().insert_extension(&source_ext).unwrap();
 
@@ -2520,6 +2546,7 @@ mod tests {
                 install_meta: Some(install_meta.clone()),
                 scope: ConfigScope::Global,
                 mcp_transport: None,
+                pinned: false,
             })
             .unwrap();
 
@@ -3092,6 +3119,57 @@ mod tests {
             post.contains("other"),
             "unrelated list entries kept: {post}"
         );
+    }
+
+    #[test]
+    fn test_delete_extension_removes_zcode_plugin_cache_and_config_key() {
+        use crate::adapter;
+
+        let dir = TempDir::new().unwrap();
+        let home = dir.path();
+        let config_dir = home.join(".zcode").join("cli");
+        let plugin_cache = config_dir.join("plugins/cache/mkt/weather");
+        std::fs::create_dir_all(plugin_cache.join("1.0.0")).unwrap();
+        let config_path = config_dir.join("config.json");
+        std::fs::write(
+            &config_path,
+            r#"{
+                "plugins": {"enabledPlugins": {"weather@mkt": true, "keep@mkt": true}},
+                "mcp": {"servers": {}},
+                "other": 1
+            }"#,
+        )
+        .unwrap();
+
+        let store = Mutex::new(Store::open(&home.join("test.db")).unwrap());
+        let adapters: Vec<Box<dyn adapter::AgentAdapter>> = vec![Box::new(
+            adapter::zcode::ZcodeAdapter::with_home(home.to_path_buf()),
+        )];
+        store
+            .lock()
+            .sync_scan(&scanner::scan_all(&adapters, &[]))
+            .unwrap();
+        let plugin = store
+            .lock()
+            .list_extensions(None, None)
+            .unwrap()
+            .into_iter()
+            .find(|e| e.kind == ExtensionKind::Plugin && e.name == "weather@mkt")
+            .expect("scanned zcode plugin");
+
+        delete_extension(&store, &adapters, &plugin.id).unwrap();
+
+        assert!(!plugin_cache.exists(), "plugin cache directory removed");
+        let post: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&config_path).unwrap()).unwrap();
+        assert!(
+            post["plugins"]["enabledPlugins"]
+                .get("weather@mkt")
+                .is_none()
+        );
+        assert_eq!(post["plugins"]["enabledPlugins"]["keep@mkt"], true);
+        assert_eq!(post["mcp"]["servers"], serde_json::json!({}));
+        assert_eq!(post["other"], 1);
     }
 
     #[test]

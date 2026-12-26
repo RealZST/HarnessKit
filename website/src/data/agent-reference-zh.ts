@@ -148,6 +148,9 @@ export const AGENT_REFERENCE_ZH: Readonly<Record<string, Sentences>> = {
       "ZCode 的配置位于 `~/.zcode/cli/config.json`。",
       "HarnessKit 暂不管理 ZCode 的项目级 MCP server 和 hook。",
       "ZCode 的 process 类型 hook handler 显示为一条命令字符串：可执行文件后跟其参数。",
+      "ZCode 只有在 `hooks.enabled` 为 true 时才运行配置文件 hooks；HarnessKit 部署 hook 时会把它置为 true。",
+      "HarnessKit 在 `plugins.enabledPlugins` 中切换 ZCode 插件，不会重命名缓存文件。",
+      "ZCode hook 的 `timeoutMs`、`statusMessage`，以及 handler 或 server 级别的 `enabled` 标记，暂未在 HarnessKit 中展示。",
     ],
   },
 };

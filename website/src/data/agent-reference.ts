@@ -520,6 +520,9 @@ export const AGENT_REFERENCE: readonly AgentReference[] = [
       "ZCode keeps its configuration in `~/.zcode/cli/config.json`.",
       "HarnessKit doesn't manage ZCode's project-level MCP servers or hooks.",
       "ZCode process hook handlers are shown as one command string: the executable followed by its arguments.",
+      "ZCode only runs config-file hooks when `hooks.enabled` is true; HarnessKit sets it when deploying a hook.",
+      "HarnessKit toggles ZCode plugins in `plugins.enabledPlugins` without renaming cache files.",
+      "ZCode hook metadata such as `timeoutMs` and `statusMessage`, and per-handler or per-server `enabled` flags, are not shown in HarnessKit yet.",
     ],
   },
 ];

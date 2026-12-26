@@ -14,6 +14,7 @@ import {
   groupHasEnabledAgent,
   groupKeyById,
   inScope,
+  pendingUpdates,
   resolveInstallTargetScope,
   visibleAgents,
 } from "../extension-helpers";
@@ -234,6 +235,32 @@ describe("buildGroups", () => {
     const groups = buildGroups([a, b]);
 
     expect(groups[0].permissions).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// pendingUpdates
+// ---------------------------------------------------------------------------
+
+describe("pendingUpdates", () => {
+  it("asks for one update per row and passes over a pinned row", () => {
+    const groups = buildGroups([
+      { ...baseExt, id: "a-claude" },
+      { ...baseExt, id: "a-codex", agents: ["codex"] },
+      { ...baseExt, id: "held", name: "held-skill", pinned: true },
+      { ...baseExt, id: "current", name: "current-skill" },
+    ]);
+    const found = { status: "update_available" as const, remote_hash: "abc" };
+    const statuses = new Map([
+      ["a-codex", found],
+      ["held", found],
+    ]);
+
+    const pending = pendingUpdates(groups, statuses);
+
+    expect(pending.map(({ group, id }) => [group.name, id])).toEqual([
+      ["my-skill", "a-codex"],
+    ]);
   });
 });
 

@@ -37,6 +37,10 @@ pub struct Extension {
     /// non-MCP kinds and for rows scanned before transport tracking.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mcp_transport: Option<crate::adapter::McpTransport>,
+    /// Skills only: pinned by the user, so that updates leave it as it is
+    /// until it is unpinned.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pinned: bool,
 }
 
 fn default_scope_global() -> ConfigScope {

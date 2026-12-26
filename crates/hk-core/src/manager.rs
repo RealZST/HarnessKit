@@ -720,6 +720,19 @@ fn toggle_plugin(
             })?;
             deployer::set_grok_plugin_enabled(&a.plugin_config_path(), plugin_id, enabled)?;
             store.set_disabled_config(&ext.id, None)?;
+        } else if a.name() == "zcode" {
+            // ZCode keeps plugin state in config.json `plugins.enabledPlugins`;
+            // `read_plugins` reports the raw config key (name@marketplace) as
+            // `plugin.name`, so write that key directly instead of rebuilding it.
+            let plugins = a.read_plugins();
+            let plugin = find_plugin_for_ext(&plugins, ext, a.name()).ok_or_else(|| {
+                HkError::NotFound(format!(
+                    "ZCode plugin '{}' not found in config.json",
+                    ext.name
+                ))
+            })?;
+            deployer::set_zcode_plugin_enabled(&a.plugin_config_path(), &plugin.name, enabled)?;
+            store.set_disabled_config(&ext.id, None)?;
         } else if a.name() == "dsh" {
             // Explicit branch BEFORE the generic manifest-rename fallback —
             // mandatory ordering, not style: the fallback probes package dirs
@@ -1564,6 +1577,7 @@ mod tests {
             install_meta: None,
             scope: ConfigScope::Global,
             mcp_transport: None,
+            pinned: false,
         };
         store.insert_extension(&ext).unwrap();
 
@@ -1601,6 +1615,7 @@ mod tests {
             install_meta: None,
             scope: ConfigScope::Global,
             mcp_transport: None,
+            pinned: false,
         }
     }
 
@@ -1747,6 +1762,7 @@ mod tests {
             install_meta: None,
             scope: ConfigScope::Global,
             mcp_transport: None,
+            pinned: false,
         };
         store.insert_extension(&ext).unwrap();
 
@@ -2289,6 +2305,7 @@ mod tests {
             install_meta: None,
             scope: ConfigScope::Global,
             mcp_transport: None,
+            pinned: false,
         }
     }
 
@@ -3418,6 +3435,48 @@ mod tests {
         assert!(!ext_dir.join("index.ts.disabled").exists());
     }
 
+    /// ZCode plugin state lives in config.json `plugins.enabledPlugins`; the
+    /// toggle must write that nested bool and leave the cache files alone.
+    #[test]
+    fn test_zcode_plugin_toggle_writes_plugins_enabled_plugins() {
+        let dir = TempDir::new().unwrap();
+        let store = crate::store::Store::open(&dir.path().join("test.db")).unwrap();
+        let config_dir = dir.path().join(".zcode/cli");
+        std::fs::create_dir_all(config_dir.join("plugins/cache/mkt/demo/1.0.0")).unwrap();
+        let config = config_dir.join("config.json");
+        std::fs::write(
+            &config,
+            r#"{"plugins":{"enabledPlugins":{"demo@mkt":true}},"mcp":{"servers":{}}}"#,
+        )
+        .unwrap();
+
+        let adapter = adapter::zcode::ZcodeAdapter::with_home(dir.path().to_path_buf());
+        let adapters: Vec<Box<dyn adapter::AgentAdapter>> = vec![Box::new(adapter)];
+
+        let scanned = scanner::scan_plugins(&*adapters[0]);
+        assert_eq!(scanned.len(), 1);
+        assert_eq!(scanned[0].name, "demo@mkt");
+        assert!(scanned[0].enabled);
+        store.sync_extensions(&scanned).unwrap();
+        let ext_id = scanned[0].id.clone();
+
+        let r = toggle_extension_with_adapters(&store, &adapters, &ext_id, false);
+        assert!(r.is_ok(), "disable failed: {:?}", r.err());
+        let content: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&config).unwrap()).unwrap();
+        assert_eq!(content["plugins"]["enabledPlugins"]["demo@mkt"], false);
+        assert_eq!(content["mcp"]["servers"], serde_json::json!({}));
+        assert!(config_dir.join("plugins/cache/mkt/demo/1.0.0").is_dir());
+        let rescan = scanner::scan_plugins(&*adapters[0]);
+        assert!(!rescan[0].enabled);
+
+        let r = toggle_extension_with_adapters(&store, &adapters, &ext_id, true);
+        assert!(r.is_ok(), "re-enable failed: {:?}", r.err());
+        let content: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&config).unwrap()).unwrap();
+        assert_eq!(content["plugins"]["enabledPlugins"]["demo@mkt"], true);
+    }
+
     /// Regression: a global skill and a project skill that happen to share a
     /// name are independent extensions. Toggling the global one must not flip
     /// the project's `SKILL.md` on disk or its `enabled` flag in the DB
@@ -3491,6 +3550,7 @@ mod tests {
             install_meta: None,
             scope,
             mcp_transport: None,
+            pinned: false,
         };
         store
             .insert_extension(&make_ext(

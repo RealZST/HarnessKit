@@ -268,8 +268,24 @@ pub fn check_updates(store: &Mutex<Store>) -> Result<Vec<(String, UpdateStatus)>
         .collect())
 }
 
+/// Every copy of a skill that one update replaces: the skill in each agent
+/// that holds it at the same scope, so a Global update doesn't clobber a
+/// project copy and vice versa.
+fn copies_at_scope(store: &Store, ext: &Extension) -> Result<Vec<Extension>, HkError> {
+    Ok(store
+        .list_extensions(Some(ext.kind), None)?
+        .into_iter()
+        .filter(|e| {
+            e.name == ext.name
+                && e.source_path.is_some()
+                && service::same_scope(&e.scope, &ext.scope)
+        })
+        .collect())
+}
+
 /// Replace a skill, in every agent that holds it at the same scope, with the
-/// repository's latest version.
+/// repository's latest version. A pinned skill is refused: it stays as it is
+/// until it is unpinned.
 pub fn update_extension(store: &Mutex<Store>, id: &str) -> Result<InstallResult, HkError> {
     let (ext, install_meta) = {
         let store = store.lock();
@@ -296,6 +312,15 @@ pub fn update_extension(store: &Mutex<Store>, id: &str) -> Result<InstallResult,
                     meta.install_type
                 )));
             }
+        }
+        if copies_at_scope(&store, &ext)?
+            .iter()
+            .any(|copy| copy.pinned)
+        {
+            return Err(HkError::Conflict(format!(
+                "'{}' is pinned: unpin it to update it",
+                ext.name
+            )));
         }
         (ext, meta)
     };
@@ -345,21 +370,8 @@ pub fn update_extension(store: &Mutex<Store>, id: &str) -> Result<InstallResult,
         }
     };
 
-    // Find all installed paths (deduplicated) and copy the latest version
-    // to each. Restrict to siblings in the same scope as the trigger ext
-    // so a Global update doesn't clobber a project copy and vice versa.
-    let all_siblings: Vec<Extension> = {
-        let store = store.lock();
-        let all = store.list_extensions(Some(ext.kind), None)?;
-        all.into_iter()
-            .filter(|e| {
-                e.name == ext.name
-                    && e.source_path.is_some()
-                    && service::same_scope(&e.scope, &ext.scope)
-            })
-            .collect()
-    };
-
+    // Copy the latest version to each installed path, once per path.
+    let all_siblings = copies_at_scope(&store.lock(), &ext)?;
     let mut updated_dirs = std::collections::HashSet::new();
     for sibling in &all_siblings {
         let source_path = sibling
@@ -427,6 +439,21 @@ mod tests {
         std::fs::write(upstream.join("skills/alpha/notes.md"), "v2").unwrap();
         commit_all(&upstream, false);
         assert!(matches!(status().1, UpdateStatus::UpdateAvailable { .. }));
+
+        // A pinned skill learns of the update and keeps its files until it
+        // is unpinned.
+        let pin = |pinned| {
+            let ids = std::slice::from_ref(&id);
+            fx.store.lock().set_pinned(ids, pinned).unwrap();
+        };
+        pin(true);
+        assert!(matches!(status().1, UpdateStatus::UpdateAvailable { .. }));
+        assert!(matches!(
+            update_extension(&fx.store, &id),
+            Err(HkError::Conflict(_))
+        ));
+        assert!(!fx.installed("alpha").join("notes.md").exists());
+        pin(false);
 
         let updated = update_extension(&fx.store, &id).unwrap();
         assert!(updated.was_update);

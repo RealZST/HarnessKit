@@ -3,6 +3,7 @@ import type {
   Extension,
   ExtensionKind,
   GroupedExtension,
+  UpdateStatus,
 } from "@/lib/types";
 import {
   deriveExtensionUrl,
@@ -207,6 +208,41 @@ export function buildGroups(extensions: Extension[]): GroupedExtension[] {
     });
   }
   return groups;
+}
+
+/** The copy of a row that the last check found an update for, if any. */
+function copyWithUpdate(
+  group: GroupedExtension,
+  statuses: Map<string, UpdateStatus>,
+): Extension | undefined {
+  return group.instances.find(
+    (inst) => statuses.get(inst.id)?.status === "update_available",
+  );
+}
+
+/** Whether the last check found an update for the row. */
+export function hasUpdate(
+  group: GroupedExtension,
+  statuses: Map<string, UpdateStatus>,
+): boolean {
+  return copyWithUpdate(group, statuses) !== undefined;
+}
+
+/** A row is pinned when any of its copies is: an update replaces them all. */
+export function isPinned(group: GroupedExtension): boolean {
+  return group.instances.some((inst) => inst.pinned);
+}
+
+/** What "Update All" updates: the rows an update was found for, each with
+ *  the id to ask the update for. Pinned rows are passed over. */
+export function pendingUpdates(
+  groups: GroupedExtension[],
+  statuses: Map<string, UpdateStatus>,
+): { group: GroupedExtension; id: string }[] {
+  return groups.flatMap((group) => {
+    const copy = isPinned(group) ? undefined : copyWithUpdate(group, statuses);
+    return copy ? [{ group, id: copy.id }] : [];
+  });
 }
 
 /** `instance id -> the groupKey buildGroups actually assigned it`.

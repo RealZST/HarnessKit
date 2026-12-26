@@ -165,6 +165,10 @@ export const api = {
     return transport("batch_update_tags", { ids, tags });
   },
 
+  setPinned(ids: string[], pinned: boolean): Promise<void> {
+    return transport("set_pinned", { ids, pinned });
+  },
+
   batchUpdatePack(ids: string[], pack: string | null): Promise<void> {
     return transport("batch_update_pack", { ids, pack });
   },

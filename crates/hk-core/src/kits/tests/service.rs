@@ -1472,6 +1472,7 @@ fn make_skill_ext(
         install_meta: None,
         scope: ConfigScope::Global,
         mcp_transport: None,
+        pinned: false,
     }
 }
 
@@ -1644,6 +1645,7 @@ fn insert_kit_asset(store: &Mutex<Store>, kit_id: &str, ext_id: &str, kind: Exte
         install_meta: None,
         scope: ConfigScope::Global,
         mcp_transport: None,
+        pinned: false,
     };
     let g = store.lock();
     g.insert_extension(&ext).unwrap();

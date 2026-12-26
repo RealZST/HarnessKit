@@ -6,6 +6,15 @@
 
 import zcodeIcon from "./zcode-icon.png";
 
+// Vite types PNG imports as `string`; Astro (which imports this component for
+// the website) types them as ImageMetadata. Accept both so app and website
+// type-check against the same component.
+type IconImport = string | { src: string };
+
+function iconSrc(icon: IconImport): string {
+  return typeof icon === "string" ? icon : icon.src;
+}
+
 interface MascotSvgProps {
   size: number;
 }
@@ -17,7 +26,12 @@ export function ZcodeMascot({ size }: MascotSvgProps) {
       style={{ width: size, height: size }}
       aria-hidden="true"
     >
-      <img className="zcode-img" src={zcodeIcon} alt="" draggable={false} />
+      <img
+        className="zcode-img"
+        src={iconSrc(zcodeIcon)}
+        alt=""
+        draggable={false}
+      />
     </span>
   );
 }

@@ -54,6 +54,12 @@ pub fn batch_update_tags(
 }
 
 #[tauri::command]
+pub fn set_pinned(state: State<AppState>, ids: Vec<String>, pinned: bool) -> Result<(), HkError> {
+    let store = state.store.lock();
+    store.set_pinned(&ids, pinned)
+}
+
+#[tauri::command]
 pub fn get_all_tags(state: State<AppState>) -> Result<Vec<String>, HkError> {
     let store = state.store.lock();
     store.get_all_tags()
