@@ -279,6 +279,7 @@ const FLOAT_DELAYS: Record<OnboardingAgent, number> = {
   openclaw: 1.2,
   penguin: 2.5,
   pi: 2.3,
+  zcode: 2.7,
 };
 const SCATTER_POSITIONS: Record<
   OnboardingAgent,
@@ -301,6 +302,7 @@ const SCATTER_POSITIONS: Record<
   openclaw: { x: -170, y: -110, r: 16 },
   penguin: { x: -130, y: 145, r: 16 },
   pi: { x: -80, y: 160, r: -18 },
+  zcode: { x: 120, y: 160, r: 20 },
 };
 
 const MASCOT_SIZE = 44;

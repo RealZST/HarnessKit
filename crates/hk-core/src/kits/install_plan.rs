@@ -99,6 +99,21 @@ fn mcp_entry_exists(config_path: &Path, name: &str, format: McpFormat) -> bool {
                 .and_then(|s| s.get(name))
                 .is_some()
         }
+        McpFormat::Zcode => {
+            // Nested mcp.servers in a plain JSON config (ZCode's
+            // ~/.zcode/cli/config.json). Same shape as OpenClaw but ordinary
+            // JSON; any parse failure is "no conflict".
+            let Ok(bytes) = std::fs::read(config_path) else {
+                return false;
+            };
+            let Ok(v) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+                return false;
+            };
+            v.get("mcp")
+                .and_then(|m| m.get("servers"))
+                .and_then(|s| s.get(name))
+                .is_some()
+        }
     }
 }
 

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { WALL_AGENTS } from "../../data/agents";
 import { cardName, clickDuration } from "../../data/agent-card";
 import { en } from "../../data/copy/en";
+import { zh } from "../../data/copy/zh";
 import OverviewLive, { SCATTER } from "./OverviewLive";
 
 const t = en.overview;
@@ -194,5 +195,57 @@ describe("OverviewLive", () => {
     visible(true);
     expect(grid).toHaveClass("is-gathered");
     expect(observers[0].disconnected).toBe(true);
+  });
+
+  it("renders ZCode last with its visible label, decorative mascot hidden and no aria-label", () => {
+    render(<OverviewLive t={t} />);
+    const buttons = screen.getAllByRole("button");
+    const last = buttons[buttons.length - 1];
+    expect(last).toHaveAttribute("data-agent", "zcode");
+    expect(last).toHaveTextContent("ZCode");
+    expect(last).not.toHaveAttribute("aria-label");
+    const mascot = last.querySelector(".mascot-zcode")!;
+    expect(mascot).toBeInTheDocument();
+    expect(mascot.querySelector(".zcode-icon")).toHaveAttribute("aria-hidden", "true");
+    expect(mascot.querySelector("img")).toHaveAttribute("alt", "");
+  });
+
+  it("plays ZCode hover spin and 750ms click flip, returning to the hover state", () => {
+    vi.useFakeTimers();
+    render(<OverviewLive t={t} />);
+    const button = card("ZCode");
+    fireEvent.mouseEnter(button);
+    expect(mascotOf("ZCode")).toHaveClass("is-animated");
+    fireEvent.click(button);
+    expect(mascotOf("ZCode")).toHaveClass("is-animated", "is-clicked");
+    act(() => { vi.advanceTimersByTime(749); });
+    expect(mascotOf("ZCode")).toHaveClass("is-clicked");
+    act(() => { vi.advanceTimersByTime(1); });
+    expect(mascotOf("ZCode")).not.toHaveClass("is-clicked");
+    expect(mascotOf("ZCode")).toHaveClass("is-animated");
+    expect(clickDuration("zcode")).toBe(750);
+  });
+
+  it("reaches ZCode as the last keyboard stop and plays it on focus", async () => {
+    const { container } = render(<><OverviewLive t={t} /><a href="/next">next</a></>);
+    await userEvent.tab();
+    await userEvent.keyboard("{End}");
+    expect(card("ZCode")).toHaveFocus();
+    expect(shownCard(container)).toBe("ZCode");
+    expect(mascotOf("ZCode")).toHaveClass("is-animated");
+  });
+
+  it("renders the Chinese overview copy with the same ZCode label and working interaction", () => {
+    vi.useFakeTimers();
+    const { container } = render(<OverviewLive t={zh.overview} />);
+    expect(screen.getByRole("list", { name: zh.overview.listLabel })).toBeInTheDocument();
+    const button = screen.getByRole("button", { name: "ZCode" });
+    expect(container.querySelector(".ov-keys")).toHaveTextContent(zh.overview.hintKeys);
+    fireEvent.mouseEnter(button);
+    expect(button.querySelector(".mascot-zcode")).toHaveClass("is-animated");
+    fireEvent.click(button);
+    expect(button.querySelector(".mascot-zcode")).toHaveClass("is-clicked");
+    act(() => { vi.advanceTimersByTime(750); });
+    expect(button.querySelector(".mascot-zcode")).not.toHaveClass("is-clicked");
   });
 });

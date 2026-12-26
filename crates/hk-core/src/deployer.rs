@@ -250,6 +250,9 @@ fn json_top_key(format: McpFormat) -> &'static str {
                  set_openclaw_mcp_enabled)"
             )
         }
+        McpFormat::Zcode => {
+            unreachable!("Zcode MCP routes through dedicated nested-key helpers")
+        }
     }
 }
 
@@ -280,6 +283,7 @@ pub fn deploy_mcp_server(
         McpFormat::DshCordis => deploy_mcp_server_dsh_cordis(config_path, entry),
         McpFormat::GrokToml => deploy_mcp_server_grok_toml(config_path, entry),
         McpFormat::OpenClawJson5 => deploy_mcp_server_openclaw(config_path, entry, remote_schema),
+        McpFormat::Zcode => deploy_mcp_server_zcode(config_path, entry, remote_schema),
     }
 }
 
@@ -401,6 +405,143 @@ fn deploy_mcp_server_json(
             .insert(entry.name.clone(), build_mcp_json_value(entry, remote)?);
         Ok(())
     })
+}
+
+/// ZCode MCP servers live under the nested `mcp.servers` object of a plain
+/// JSON config (`~/.zcode/cli/config.json`). Unlike OpenClaw's JSON5, the file
+/// is ordinary JSON, but the two-level key means the generic top-key JSON
+/// writer cannot reach it. These helpers mirror the JSON arms against that
+/// nested map; `create` controls whether missing levels are inserted.
+fn zcode_servers_mut<'a>(
+    config: &'a mut serde_json::Value,
+    create: bool,
+) -> Result<&'a mut serde_json::Map<String, serde_json::Value>, HkError> {
+    let root = config
+        .as_object_mut()
+        .ok_or_else(|| HkError::ConfigCorrupted("Config is not an object".into()))?;
+    let mcp = if create {
+        root.entry("mcp").or_insert_with(|| serde_json::json!({}))
+    } else {
+        root.get_mut("mcp")
+            .ok_or_else(|| HkError::ConfigCorrupted("mcp is not an object".into()))?
+    };
+    let servers = if create {
+        mcp.as_object_mut()
+            .ok_or_else(|| HkError::ConfigCorrupted("mcp is not an object".into()))?
+            .entry("servers")
+            .or_insert_with(|| serde_json::json!({}))
+    } else {
+        mcp.get_mut("servers")
+            .ok_or_else(|| HkError::ConfigCorrupted("mcp.servers is not an object".into()))?
+    };
+    servers
+        .as_object_mut()
+        .ok_or_else(|| HkError::ConfigCorrupted("mcp.servers is not an object".into()))
+}
+
+fn zcode_mcp_json_value(
+    entry: &McpServerEntry,
+    remote: RemoteMcpSchema,
+) -> Result<serde_json::Value, HkError> {
+    let mut value = build_mcp_json_value(entry, remote)?;
+    // ZCode discriminates entries with `type`; stdio blobs from the shared
+    // builder carry only command/args/env, so add the explicit marker.
+    if entry.transport == McpTransport::Stdio {
+        value
+            .as_object_mut()
+            .ok_or_else(|| HkError::Internal("MCP value is not an object".into()))?
+            .insert("type".into(), serde_json::Value::String("stdio".into()));
+    }
+    Ok(value)
+}
+
+/// Fields HarnessKit owns in a ZCode MCP server entry. Everything else in an
+/// existing entry (timeouts, oauth metadata, future ZCode keys) is preserved
+/// across a deploy, matching the Codex/Grok merge behavior.
+const ZCODE_MCP_KEYS: &[&str] = &["type", "command", "args", "env", "url", "headers"];
+
+fn deploy_mcp_server_zcode(
+    config_path: &Path,
+    entry: &McpServerEntry,
+    remote: RemoteMcpSchema,
+) -> Result<(), HkError> {
+    let value = zcode_mcp_json_value(entry, remote)?;
+    let new_fields = value
+        .as_object()
+        .cloned()
+        .ok_or_else(|| HkError::Internal("MCP value is not an object".into()))?;
+    locked_modify_json(config_path, |config| {
+        let servers = zcode_servers_mut(config, true)?;
+        let mut merged = servers
+            .get(&entry.name)
+            .and_then(|value| value.as_object())
+            .cloned()
+            .unwrap_or_default();
+        for key in ZCODE_MCP_KEYS {
+            merged.remove(*key);
+        }
+        for (key, value) in new_fields {
+            merged.insert(key, value);
+        }
+        servers.insert(entry.name.clone(), serde_json::Value::Object(merged));
+        Ok(())
+    })
+}
+
+fn remove_mcp_server_zcode(config_path: &Path, server_name: &str) -> Result<(), HkError> {
+    locked_modify_json(config_path, |config| {
+        let root = config
+            .as_object_mut()
+            .ok_or_else(|| HkError::ConfigCorrupted("Config is not an object".into()))?;
+        let Some(mcp) = root.get_mut("mcp") else {
+            return Ok(());
+        };
+        let mcp = mcp
+            .as_object_mut()
+            .ok_or_else(|| HkError::ConfigCorrupted("mcp is not an object".into()))?;
+        let Some(servers) = mcp.get_mut("servers") else {
+            return Ok(());
+        };
+        let servers = servers
+            .as_object_mut()
+            .ok_or_else(|| HkError::ConfigCorrupted("mcp.servers is not an object".into()))?;
+        servers.remove(server_name);
+        Ok(())
+    })
+}
+
+fn restore_mcp_server_zcode(
+    config_path: &Path,
+    server_name: &str,
+    entry: &serde_json::Value,
+) -> Result<(), HkError> {
+    locked_modify_json(config_path, |config| {
+        zcode_servers_mut(config, true)?.insert(server_name.to_string(), entry.clone());
+        Ok(())
+    })
+}
+
+fn read_mcp_server_config_zcode(
+    config_path: &Path,
+    server_name: &str,
+) -> Result<Option<serde_json::Value>, HkError> {
+    let mut config = read_or_create_json(config_path)?;
+    let root = config
+        .as_object_mut()
+        .ok_or_else(|| HkError::ConfigCorrupted("Config is not an object".into()))?;
+    let Some(mcp) = root.get_mut("mcp") else {
+        return Ok(None);
+    };
+    let mcp = mcp
+        .as_object_mut()
+        .ok_or_else(|| HkError::ConfigCorrupted("mcp is not an object".into()))?;
+    let Some(servers) = mcp.get_mut("servers") else {
+        return Ok(None);
+    };
+    let servers = servers
+        .as_object_mut()
+        .ok_or_else(|| HkError::ConfigCorrupted("mcp.servers is not an object".into()))?;
+    Ok(servers.get(server_name).cloned())
 }
 
 /// The keys of a `[mcp_servers.<name>]` entry that an install writes. An
@@ -1917,6 +2058,11 @@ fn handler_runs(handler: &serde_json::Value, command: &str) -> bool {
     hook_handler(handler).is_some_and(|(text, _)| text == command)
 }
 
+/// True if a ZCode hook handler runs `command` (command or process form).
+fn zcode_handler_runs(handler: &serde_json::Value, command: &str) -> bool {
+    crate::adapter::zcode_hook_command(handler).is_some_and(|text| text == command)
+}
+
 /// True if an entry of a flat event array (Cursor, Copilot) is the
 /// (matcher, command) hook, read the way that agent's reader lists it.
 fn flat_hook_matches(
@@ -2250,6 +2396,58 @@ pub fn deploy_hook(
                     arr.push(kiro_hook_value(entry));
                 }
             }
+            HookFormat::Zcode => {
+                let hooks = config
+                    .as_object_mut()
+                    .ok_or_else(|| HkError::ConfigCorrupted("Config is not an object".into()))?
+                    .entry("hooks")
+                    .or_insert_with(|| serde_json::json!({}));
+                let hooks_obj = hooks
+                    .as_object_mut()
+                    .ok_or_else(|| HkError::ConfigCorrupted("hooks is not an object".into()))?;
+                // Configuration-file hooks are disabled by default in ZCode.
+                hooks_obj.insert("enabled".into(), serde_json::Value::Bool(true));
+                let events = hooks_obj
+                    .entry("events")
+                    .or_insert_with(|| serde_json::json!({}));
+                let event_arr = events
+                    .as_object_mut()
+                    .ok_or_else(|| {
+                        HkError::ConfigCorrupted("hooks.events is not an object".into())
+                    })?
+                    .entry(&entry.event)
+                    .or_insert_with(|| serde_json::json!([]));
+                let arr = event_arr
+                    .as_array_mut()
+                    .ok_or_else(|| HkError::ConfigCorrupted("hook event is not an array".into()))?;
+
+                let matcher_val = entry.matcher.as_deref().map(serde_json::Value::from);
+                let group = arr.iter_mut().find(|h| {
+                    h.get("matcher").and_then(|v| v.as_str()).map(String::from) == entry.matcher
+                });
+                let cmd_obj = serde_json::json!({ "type": "command", "command": entry.command });
+                if let Some(group) = group {
+                    let cmds = group.as_object_mut().and_then(|o| {
+                        o.entry("hooks")
+                            .or_insert_with(|| serde_json::json!([]))
+                            .as_array_mut()
+                    });
+                    if let Some(cmds) = cmds
+                        && !cmds.iter().any(|c| zcode_handler_runs(c, &entry.command))
+                    {
+                        cmds.push(cmd_obj);
+                    }
+                } else {
+                    let mut group = serde_json::json!({ "hooks": [cmd_obj] });
+                    if let Some(m) = &matcher_val {
+                        group
+                            .as_object_mut()
+                            .unwrap()
+                            .insert("matcher".into(), m.clone());
+                    }
+                    arr.push(group);
+                }
+            }
             HookFormat::None => {
                 return Err(HkError::Internal("Agent does not support hooks".into()));
             }
@@ -2287,6 +2485,7 @@ pub fn remove_mcp_server(
         McpFormat::DshCordis => remove_mcp_server_dsh_cordis(config_path, server_name),
         McpFormat::GrokToml => remove_mcp_server_grok_toml(config_path, server_name),
         McpFormat::OpenClawJson5 => remove_mcp_server_openclaw(config_path, server_name),
+        McpFormat::Zcode => remove_mcp_server_zcode(config_path, server_name),
         _ => locked_modify_json(config_path, |config| {
             let key = json_top_key(format);
             if let Some(servers) = config.get_mut(key).and_then(|v| v.as_object_mut()) {
@@ -2472,6 +2671,33 @@ pub fn remove_hook(
                     hooks.retain(|h| !kiro_hook_matches(h, event, matcher, command));
                 }
             }
+            HookFormat::Zcode => {
+                if let Some(events) = config
+                    .get_mut("hooks")
+                    .and_then(|h| h.get_mut("events"))
+                    .and_then(|v| v.as_object_mut())
+                    && let Some(event_arr) = events.get_mut(event).and_then(|v| v.as_array_mut())
+                {
+                    for group in event_arr.iter_mut() {
+                        let group_matcher = group.get("matcher").and_then(|v| v.as_str());
+                        if group_matcher != matcher {
+                            continue;
+                        }
+                        if let Some(cmds) = group.get_mut("hooks").and_then(|v| v.as_array_mut()) {
+                            cmds.retain(|c| !zcode_handler_runs(c, command));
+                        }
+                    }
+                    event_arr.retain(|h| {
+                        h.get("hooks")
+                            .and_then(|v| v.as_array())
+                            .map(|a| !a.is_empty())
+                            .unwrap_or(true)
+                    });
+                    if event_arr.is_empty() {
+                        events.remove(event);
+                    }
+                }
+            }
             HookFormat::None => {
                 return Err(HkError::Internal("Agent does not support hooks".into()));
             }
@@ -2494,6 +2720,88 @@ pub fn remove_plugin_entry(config_path: &Path, plugin_key: &str) -> Result<(), H
         }
         Ok(())
     })
+}
+
+/// Borrow ZCode's nested `plugins.enabledPlugins` map. `create` inserts missing
+/// `plugins` / `enabledPlugins` objects; without it, a missing level returns
+/// `None`, while a level of the wrong type is always `ConfigCorrupted`.
+fn zcode_enabled_plugins_mut<'a>(
+    config: &'a mut serde_json::Value,
+    create: bool,
+) -> Result<Option<&'a mut serde_json::Map<String, serde_json::Value>>, HkError> {
+    let root = config
+        .as_object_mut()
+        .ok_or_else(|| HkError::ConfigCorrupted("Config is not an object".into()))?;
+    let plugins = if create {
+        Some(
+            root.entry("plugins")
+                .or_insert_with(|| serde_json::json!({})),
+        )
+    } else {
+        root.get_mut("plugins")
+    };
+    let Some(plugins) = plugins else {
+        return Ok(None);
+    };
+    let plugins = plugins
+        .as_object_mut()
+        .ok_or_else(|| HkError::ConfigCorrupted("plugins is not an object".into()))?;
+    let enabled = if create {
+        Some(
+            plugins
+                .entry("enabledPlugins")
+                .or_insert_with(|| serde_json::json!({})),
+        )
+    } else {
+        plugins.get_mut("enabledPlugins")
+    };
+    let Some(enabled) = enabled else {
+        return Ok(None);
+    };
+    let enabled = enabled.as_object_mut().ok_or_else(|| {
+        HkError::ConfigCorrupted("plugins.enabledPlugins is not an object".into())
+    })?;
+    Ok(Some(enabled))
+}
+
+/// Set `plugins.enabledPlugins[plugin_key]` in ZCode's config.json.
+pub fn set_zcode_plugin_enabled(
+    config_path: &Path,
+    plugin_key: &str,
+    enabled: bool,
+) -> Result<(), HkError> {
+    locked_modify_json(config_path, |config| {
+        let map = zcode_enabled_plugins_mut(config, true)?
+            .ok_or_else(|| HkError::Internal("plugins.enabledPlugins was not created".into()))?;
+        map.insert(plugin_key.to_string(), serde_json::Value::Bool(enabled));
+        Ok(())
+    })
+}
+
+/// Remove one key from ZCode's `plugins.enabledPlugins` (idempotent when the
+/// config or key is absent; malformed containers are reported).
+pub fn remove_zcode_plugin_entry(config_path: &Path, plugin_key: &str) -> Result<(), HkError> {
+    if !config_path.exists() {
+        return Ok(());
+    }
+    locked_modify_json(config_path, |config| {
+        if let Some(map) = zcode_enabled_plugins_mut(config, false)? {
+            map.remove(plugin_key);
+        }
+        Ok(())
+    })
+}
+
+/// Read one `plugins.enabledPlugins` value from ZCode's config.json.
+pub fn read_zcode_plugin_config(
+    config_path: &Path,
+    plugin_key: &str,
+) -> Result<Option<serde_json::Value>, HkError> {
+    if !config_path.exists() {
+        return Ok(None);
+    }
+    let mut config = read_or_create_json(config_path)?;
+    Ok(zcode_enabled_plugins_mut(&mut config, false)?.and_then(|map| map.get(plugin_key).cloned()))
 }
 
 /// Remove a Claude plugin from one project: the installs `registry_path`
@@ -2598,6 +2906,7 @@ pub fn restore_mcp_server(
             "OpenClaw MCP uses native in-place enable/disable (set_openclaw_mcp_enabled); \
              the remove+snapshot+restore path is never reached for openclaw"
         ),
+        McpFormat::Zcode => restore_mcp_server_zcode(config_path, server_name, entry),
         _ => {
             let key = json_top_key(format);
             locked_modify_json(config_path, |config| {
@@ -2738,6 +3047,29 @@ pub fn restore_hook(
                 {
                     arr.push(entry.clone());
                 }
+            }
+            HookFormat::Zcode => {
+                let hooks = config
+                    .as_object_mut()
+                    .ok_or_else(|| HkError::ConfigCorrupted("Config is not an object".into()))?
+                    .entry("hooks")
+                    .or_insert_with(|| serde_json::json!({}));
+                let events = hooks
+                    .as_object_mut()
+                    .ok_or_else(|| HkError::ConfigCorrupted("hooks is not an object".into()))?
+                    .entry("events")
+                    .or_insert_with(|| serde_json::json!({}));
+                let event_arr = events
+                    .as_object_mut()
+                    .ok_or_else(|| {
+                        HkError::ConfigCorrupted("hooks.events is not an object".into())
+                    })?
+                    .entry(event)
+                    .or_insert_with(|| serde_json::json!([]));
+                let arr = event_arr
+                    .as_array_mut()
+                    .ok_or_else(|| HkError::ConfigCorrupted("hook event is not an array".into()))?;
+                arr.push(entry.clone());
             }
             HookFormat::None => {
                 return Err(HkError::Internal("Agent does not support hooks".into()));
@@ -3103,6 +3435,7 @@ pub fn read_mcp_server_config(
             "OpenClaw MCP uses native in-place enable/disable (set_openclaw_mcp_enabled); \
              the read-config-for-snapshot path is never reached for openclaw"
         ),
+        McpFormat::Zcode => read_mcp_server_config_zcode(config_path, server_name),
         _ => {
             let config = read_or_create_json(config_path)?;
             let key = json_top_key(format);
@@ -3149,6 +3482,36 @@ pub fn read_hook_config(
 ) -> Result<Option<serde_json::Value>, HkError> {
     if format == HookFormat::HermesYaml {
         return read_hook_config_hermes_yaml(config_path, event, matcher, command);
+    }
+    if format == HookFormat::Zcode {
+        if !config_path.exists() {
+            return Ok(None);
+        }
+        let config = read_or_create_json(config_path)?;
+        let Some(event_arr) = config
+            .get("hooks")
+            .and_then(|h| h.get("events"))
+            .and_then(|e| e.get(event))
+            .and_then(|v| v.as_array())
+        else {
+            return Ok(None);
+        };
+        for group in event_arr {
+            let group_matcher = group.get("matcher").and_then(|v| v.as_str());
+            if group_matcher != matcher {
+                continue;
+            }
+            // Keep only this hook's handler: the group's other handlers stay
+            // in the file, and restoring them too would run them twice.
+            let mut snapshot = group.clone();
+            if let Some(handlers) = snapshot.get_mut("hooks").and_then(|v| v.as_array_mut()) {
+                handlers.retain(|handler| zcode_handler_runs(handler, command));
+                if !handlers.is_empty() {
+                    return Ok(Some(snapshot));
+                }
+            }
+        }
+        return Ok(None);
     }
     if !config_path.exists() {
         return Ok(None);
@@ -3215,6 +3578,8 @@ pub fn read_hook_config(
         HookFormat::KiroIde => Ok(None),
         // Handled by the early return above; YAML is not JSON.
         HookFormat::HermesYaml => Ok(None),
+        // Handled by the early return above (nested hooks.events).
+        HookFormat::Zcode => Ok(None),
         HookFormat::None => Ok(None),
     }
 }
@@ -3294,10 +3659,11 @@ fn to_cst_input(v: &serde_json::Value) -> jsonc_parser::cst::CstInputValue {
 /// Read-modify-write a jsonc-flavored config file with an exclusive advisory
 /// file lock, preserving comments and formatting outside the modified area.
 ///
-/// Mirrors `locked_modify_json`'s lock-and-rewrite semantics (no rename, so
-/// the advisory lock isn't dropped mid-write), but parses with the CST API
-/// instead of `serde_json::Value`. The closure receives the root `CstObject`
-/// and operates on it via `get` / `append` / `object_value_or_set` / etc.
+/// Unlike `locked_modify_json` (which replaces the file atomically), this
+/// rewrites in place under the file's own advisory lock so the lock is never
+/// dropped mid-write; it parses with the CST API instead of
+/// `serde_json::Value`. The closure receives the root `CstObject` and operates
+/// on it via `get` / `append` / `object_value_or_set` / etc.
 /// Comments and whitespace surrounding unmodified entries are kept verbatim.
 ///
 /// jsonc-parser's default options already accept the full JSON5 surface
@@ -3354,25 +3720,62 @@ where
     Ok(())
 }
 
-/// Read-modify-write a JSON config file with an exclusive advisory file lock.
+/// Advisory lock guard: unlocks on drop, including error paths.
+struct AdvisoryLock(std::fs::File);
+impl Drop for AdvisoryLock {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
+/// Stable per-config lock path in the system temp dir. The config file itself
+/// is replaced atomically, so locking its inode would not exclude a writer
+/// that opens the new file after the rename.
+fn config_lock_path(path: &Path) -> PathBuf {
+    let dir = std::env::temp_dir().join("harnesskit-config-locks");
+    let _ = std::fs::create_dir_all(&dir);
+    let key = path.to_string_lossy();
+    dir.join(format!(
+        "{:016x}.lock",
+        crate::scanner::fnv1a(key.as_bytes())
+    ))
+}
+
+/// Read-modify-write a JSON config file under an exclusive advisory lock.
+///
+/// The new content is written to a sibling temp file and atomically renamed
+/// over the target, so a crash or error mid-write cannot truncate the user's
+/// JSON. Malformed JSON fails before the target is touched. (JSONC/JSON5
+/// callers keep `locked_modify_jsonc`'s in-place lock-and-rewrite.)
 fn locked_modify_json<F>(path: &Path, modify: F) -> Result<(), HkError>
 where
     F: FnOnce(&mut serde_json::Value) -> Result<(), HkError>,
 {
-    if let Some(parent) = path.parent() {
+    let target = if path.exists() {
+        std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+    } else {
+        std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf())
+    };
+    if let Some(parent) = target.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let file = std::fs::OpenOptions::new()
+
+    let lock_path = config_lock_path(&target);
+    let lock_file = std::fs::OpenOptions::new()
         .read(true)
         .write(true)
         .create(true)
         .truncate(false)
-        .open(path)?;
-    file.lock_exclusive()?;
+        .open(&lock_path)?;
+    lock_file.lock_exclusive()?;
+    let _guard = AdvisoryLock(lock_file);
 
-    let mut content = String::new();
-    (&file).read_to_string(&mut content)?;
-    let mut config: serde_json::Value = if content.is_empty() {
+    let content = if target.exists() {
+        std::fs::read_to_string(&target)?
+    } else {
+        String::new()
+    };
+    let mut config: serde_json::Value = if content.trim().is_empty() {
         serde_json::json!({})
     } else {
         serde_json::from_str(&content)?
@@ -3381,13 +3784,32 @@ where
     modify(&mut config)?;
 
     let output = serde_json::to_string_pretty(&config)?;
-    (&file).seek(SeekFrom::Start(0))?;
-    file.set_len(0)?;
-    (&file).write_all(output.as_bytes())?;
-    (&file).flush()?;
-
-    file.unlock()?;
-    Ok(())
+    static TEMP_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let seq = TEMP_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let file_name = target
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("config.json");
+    let tmp_path =
+        target.with_file_name(format!(".{file_name}.{}.{}.tmp", std::process::id(), seq));
+    let write_result = (|| -> Result<(), HkError> {
+        let mut tmp = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp_path)?;
+        tmp.write_all(output.as_bytes())?;
+        tmp.flush()?;
+        drop(tmp);
+        if let Ok(metadata) = std::fs::metadata(&target) {
+            let _ = std::fs::set_permissions(&tmp_path, metadata.permissions());
+        }
+        std::fs::rename(&tmp_path, &target)?;
+        Ok(())
+    })();
+    if write_result.is_err() {
+        let _ = std::fs::remove_file(&tmp_path);
+    }
+    write_result
 }
 
 #[cfg(test)]
@@ -3409,6 +3831,7 @@ mod tests {
             McpFormat::DshCordis => Box::new(dsh::DshAdapter::with_home(home)),
             McpFormat::GrokToml => Box::new(grok::GrokAdapter::with_home(home)),
             McpFormat::OpenClawJson5 => Box::new(openclaw::OpenClawAdapter::with_home(home)),
+            McpFormat::Zcode => Box::new(zcode::ZcodeAdapter::with_home(home)),
         }
     }
 
@@ -4552,6 +4975,409 @@ mod tests {
         // Now writes object format: {"type":"command","command":"echo test"}
         assert_eq!(hook["hooks"][0]["type"], "command");
         assert_eq!(hook["hooks"][0]["command"], "echo test");
+    }
+
+    #[test]
+    fn test_zcode_hook_roundtrip() {
+        let dir = TempDir::new().unwrap();
+        let config = dir.path().join("config.json");
+        std::fs::write(
+            &config,
+            r#"{"hooks":{"enabled":false,"events":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"echo keep"}]}]}}}"#,
+        )
+        .unwrap();
+
+        let entry = HookEntry {
+            event: "PreToolUse".into(),
+            matcher: Some("Bash".into()),
+            command: "echo new".into(),
+            kind: HookKind::Command,
+            enabled: true,
+        };
+        deploy_hook(&config, &entry, HookFormat::Zcode).unwrap();
+
+        let content: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&config).unwrap()).unwrap();
+        assert_eq!(content["hooks"]["enabled"], true);
+        assert_eq!(
+            content["hooks"]["events"]["PreToolUse"][0]["hooks"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
+
+        // Deploying the same (matcher, command) again dedups.
+        deploy_hook(&config, &entry, HookFormat::Zcode).unwrap();
+        let content: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&config).unwrap()).unwrap();
+        assert_eq!(
+            content["hooks"]["events"]["PreToolUse"][0]["hooks"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
+
+        // Snapshot keeps only this hook's handler.
+        let saved = read_hook_config(
+            &config,
+            "PreToolUse",
+            Some("Bash"),
+            "echo new",
+            HookFormat::Zcode,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(saved["hooks"].as_array().unwrap().len(), 1);
+
+        // Removing drops only the new handler, keeping the existing one.
+        remove_hook(
+            &config,
+            "PreToolUse",
+            Some("Bash"),
+            "echo new",
+            HookFormat::Zcode,
+        )
+        .unwrap();
+        let content: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&config).unwrap()).unwrap();
+        assert_eq!(
+            content["hooks"]["events"]["PreToolUse"][0]["hooks"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+
+        // Restoring puts it back (possibly as its own group for the matcher).
+        restore_hook(&config, "PreToolUse", &saved, HookFormat::Zcode).unwrap();
+        let content: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&config).unwrap()).unwrap();
+        let handlers = content["hooks"]["events"]["PreToolUse"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|g| g.get("matcher").and_then(|v| v.as_str()) == Some("Bash"))
+            .map(|g| g["hooks"].as_array().unwrap().len())
+            .sum::<usize>();
+        assert_eq!(handlers, 2);
+    }
+
+    #[test]
+    fn test_zcode_mcp_preserves_unknown_fields_and_reports_malformed() {
+        let dir = TempDir::new().unwrap();
+        let config = dir.path().join("config.json");
+        std::fs::write(
+            &config,
+            r#"{
+                "mcp": {"servers": {
+                    "local": {
+                        "type": "stdio",
+                        "command": "old",
+                        "args": ["x"],
+                        "env": {},
+                        "timeoutSeconds": 42,
+                        "x-extra": {"a": 1}
+                    }
+                }},
+                "hooks": {"enabled": true, "events": {}},
+                "plugins": {"enabledPlugins": {}},
+                "topLevelExtra": "keep"
+            }"#,
+        )
+        .unwrap();
+        let adapter = test_adapter(McpFormat::Zcode);
+        let mut entry = McpServerEntry {
+            name: "local".into(),
+            transport: McpTransport::Stdio,
+            command: "uvx".into(),
+            args: vec!["srv".into()],
+            ..Default::default()
+        };
+        deploy_mcp_server(&config, &entry, adapter.as_ref()).unwrap();
+        let content: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&config).unwrap()).unwrap();
+        assert_eq!(content["mcp"]["servers"]["local"]["type"], "stdio");
+        assert_eq!(content["mcp"]["servers"]["local"]["command"], "uvx");
+        assert_eq!(content["mcp"]["servers"]["local"]["args"][0], "srv");
+        assert_eq!(content["mcp"]["servers"]["local"]["timeoutSeconds"], 42);
+        assert_eq!(content["mcp"]["servers"]["local"]["x-extra"]["a"], 1);
+        assert_eq!(content["topLevelExtra"], "keep");
+        assert_eq!(content["hooks"]["enabled"], true);
+
+        // Switching transports drops stale stdio keys but keeps unknown fields.
+        entry.transport = McpTransport::Http;
+        entry.command.clear();
+        entry.args.clear();
+        entry.url = Some("https://example.test/mcp".into());
+        deploy_mcp_server(&config, &entry, adapter.as_ref()).unwrap();
+        let content: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&config).unwrap()).unwrap();
+        assert_eq!(content["mcp"]["servers"]["local"]["type"], "http");
+        assert_eq!(
+            content["mcp"]["servers"]["local"]["url"],
+            "https://example.test/mcp"
+        );
+        assert!(content["mcp"]["servers"]["local"].get("command").is_none());
+        assert!(content["mcp"]["servers"]["local"].get("args").is_none());
+        assert_eq!(content["mcp"]["servers"]["local"]["timeoutSeconds"], 42);
+
+        // Snapshot/restore keeps unknown fields too.
+        let saved = read_mcp_server_config(&config, "local", McpFormat::Zcode)
+            .unwrap()
+            .unwrap();
+        assert_eq!(saved["timeoutSeconds"], 42);
+        std::fs::write(
+            &config,
+            r#"{"mcp":{"servers":{"other":{"type":"stdio","command":"x"}}}}"#,
+        )
+        .unwrap();
+        restore_mcp_server(&config, "local", &saved, McpFormat::Zcode).unwrap();
+        let content: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&config).unwrap()).unwrap();
+        assert_eq!(content["mcp"]["servers"]["local"]["timeoutSeconds"], 42);
+
+        // Malformed mcp is reported and the file bytes are left untouched.
+        std::fs::write(&config, r#"{"mcp":"broken","keep":true}"#).unwrap();
+        let before = std::fs::read_to_string(&config).unwrap();
+        assert!(matches!(
+            remove_mcp_server(&config, "local", McpFormat::Zcode),
+            Err(HkError::ConfigCorrupted(_))
+        ));
+        assert_eq!(std::fs::read_to_string(&config).unwrap(), before);
+        assert!(matches!(
+            read_mcp_server_config(&config, "local", McpFormat::Zcode),
+            Err(HkError::ConfigCorrupted(_))
+        ));
+        assert!(matches!(
+            deploy_mcp_server(&config, &entry, adapter.as_ref()),
+            Err(HkError::ConfigCorrupted(_))
+        ));
+        assert_eq!(std::fs::read_to_string(&config).unwrap(), before);
+    }
+
+    #[test]
+    fn test_zcode_plugin_toggle_roundtrip_and_malformed() {
+        let dir = TempDir::new().unwrap();
+        let config = dir.path().join("config.json");
+        std::fs::write(
+            &config,
+            r#"{"plugins":{"enabledPlugins":{"demo@mkt":true,"other@mkt":false},"extra":[1]},"keep":"yes"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            read_zcode_plugin_config(&config, "demo@mkt").unwrap(),
+            Some(serde_json::json!(true))
+        );
+        set_zcode_plugin_enabled(&config, "demo@mkt", false).unwrap();
+        assert_eq!(
+            read_zcode_plugin_config(&config, "demo@mkt").unwrap(),
+            Some(serde_json::json!(false))
+        );
+        let content: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&config).unwrap()).unwrap();
+        assert_eq!(content["plugins"]["enabledPlugins"]["other@mkt"], false);
+        assert_eq!(content["plugins"]["extra"][0], 1);
+        assert_eq!(content["keep"], "yes");
+
+        remove_zcode_plugin_entry(&config, "demo@mkt").unwrap();
+        assert_eq!(read_zcode_plugin_config(&config, "demo@mkt").unwrap(), None);
+        assert_eq!(
+            read_zcode_plugin_config(&config, "other@mkt").unwrap(),
+            Some(serde_json::json!(false))
+        );
+
+        // Missing file: remove is a no-op, set creates the nested objects.
+        let fresh = dir.path().join("fresh.json");
+        remove_zcode_plugin_entry(&fresh, "a@b").unwrap();
+        assert!(!fresh.exists());
+        set_zcode_plugin_enabled(&fresh, "a@b", true).unwrap();
+        let content: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&fresh).unwrap()).unwrap();
+        assert_eq!(content["plugins"]["enabledPlugins"]["a@b"], true);
+
+        // Malformed containers are errors and leave the file untouched.
+        std::fs::write(&fresh, r#"{"plugins":{"enabledPlugins":[]}}"#).unwrap();
+        assert!(matches!(
+            set_zcode_plugin_enabled(&fresh, "a@b", true),
+            Err(HkError::ConfigCorrupted(_))
+        ));
+        assert!(matches!(
+            read_zcode_plugin_config(&fresh, "a@b"),
+            Err(HkError::ConfigCorrupted(_))
+        ));
+        assert!(matches!(
+            remove_zcode_plugin_entry(&fresh, "a@b"),
+            Err(HkError::ConfigCorrupted(_))
+        ));
+        std::fs::write(&fresh, "{bad").unwrap();
+        assert!(matches!(
+            set_zcode_plugin_enabled(&fresh, "a@b", true),
+            Err(HkError::ConfigCorrupted(_))
+        ));
+        assert_eq!(std::fs::read_to_string(&fresh).unwrap(), "{bad");
+    }
+
+    #[test]
+    fn test_zcode_hook_preserves_process_metadata_multiple_matchers_and_duplicates() {
+        let dir = TempDir::new().unwrap();
+        let config = dir.path().join("config.json");
+        std::fs::write(
+            &config,
+            r#"{"hooks":{"enabled":false,"events":{"PreToolUse":[
+                {"matcher":"Bash","hooks":[
+                    {"type":"command","command":"echo keep"},
+                    {"type":"process","command":"C:\\tool.exe","args":["a b","x"],"timeoutMs":5000,"statusMessage":"running"}
+                ]},
+                {"matcher":"Edit","hooks":[{"type":"command","command":"echo keep"}]}
+            ]}}}"#,
+        )
+        .unwrap();
+
+        let rendered = "C:\\tool.exe \"a b\" x";
+        let saved = read_hook_config(
+            &config,
+            "PreToolUse",
+            Some("Bash"),
+            rendered,
+            HookFormat::Zcode,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(saved["hooks"].as_array().unwrap().len(), 1);
+        assert_eq!(saved["hooks"][0]["type"], "process");
+        assert_eq!(saved["hooks"][0]["args"], serde_json::json!(["a b", "x"]));
+        assert_eq!(saved["hooks"][0]["timeoutMs"], 5000);
+        assert_eq!(saved["hooks"][0]["statusMessage"], "running");
+
+        // Deploying the rendered command dedups against the process handler.
+        let entry = HookEntry {
+            event: "PreToolUse".into(),
+            matcher: Some("Bash".into()),
+            command: rendered.into(),
+            kind: HookKind::Command,
+            enabled: true,
+        };
+        deploy_hook(&config, &entry, HookFormat::Zcode).unwrap();
+        let content: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&config).unwrap()).unwrap();
+        assert_eq!(content["hooks"]["enabled"], true);
+        assert_eq!(
+            content["hooks"]["events"]["PreToolUse"][0]["hooks"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
+
+        // Removing targets only the Bash matcher group; Edit stays intact.
+        remove_hook(
+            &config,
+            "PreToolUse",
+            Some("Bash"),
+            rendered,
+            HookFormat::Zcode,
+        )
+        .unwrap();
+        let content: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&config).unwrap()).unwrap();
+        let groups = content["hooks"]["events"]["PreToolUse"].as_array().unwrap();
+        assert_eq!(groups[0]["hooks"].as_array().unwrap().len(), 1);
+        assert_eq!(groups[1]["matcher"], "Edit");
+        assert_eq!(groups[1]["hooks"].as_array().unwrap().len(), 1);
+
+        // Restoring puts the exact process handler (args/metadata) back.
+        restore_hook(&config, "PreToolUse", &saved, HookFormat::Zcode).unwrap();
+        let content: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&config).unwrap()).unwrap();
+        let restored = content["hooks"]["events"]["PreToolUse"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|group| group.get("matcher").and_then(|v| v.as_str()) == Some("Bash"))
+            .flat_map(|group| group["hooks"].as_array().unwrap())
+            .find(|handler| handler["type"] == "process")
+            .unwrap();
+        assert_eq!(restored["command"], "C:\\tool.exe");
+        assert_eq!(restored["args"], serde_json::json!(["a b", "x"]));
+        assert_eq!(restored["timeoutMs"], 5000);
+        assert_eq!(restored["statusMessage"], "running");
+    }
+
+    #[test]
+    fn test_locked_modify_json_preserves_malformed_and_cleans_temp_files() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("config.json");
+        std::fs::write(&path, "{broken").unwrap();
+        let err = locked_modify_json(&path, |value| {
+            value["x"] = serde_json::json!(1);
+            Ok(())
+        })
+        .unwrap_err();
+        assert!(matches!(err, HkError::ConfigCorrupted(_)));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{broken");
+
+        std::fs::write(&path, r#"{"a":1}"#).unwrap();
+        let err =
+            locked_modify_json(&path, |_| Err(HkError::Validation("stop".into()))).unwrap_err();
+        assert!(matches!(err, HkError::Validation(_)));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), r#"{"a":1}"#);
+
+        locked_modify_json(&path, |value| {
+            value["b"] = serde_json::json!(2);
+            Ok(())
+        })
+        .unwrap();
+        let content: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(content["a"], 1);
+        assert_eq!(content["b"], 2);
+        let leftovers: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().to_string())
+            .filter(|name| name.ends_with(".tmp"))
+            .collect();
+        assert!(
+            leftovers.is_empty(),
+            "temp files left behind: {leftovers:?}"
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn test_locked_modify_json_readonly_target_fails_without_truncating() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("config.json");
+        std::fs::write(&path, r#"{"keep":true}"#).unwrap();
+        let mut permissions = std::fs::metadata(&path).unwrap().permissions();
+        permissions.set_readonly(true);
+        std::fs::set_permissions(&path, permissions).unwrap();
+
+        let result = locked_modify_json(&path, |value| {
+            value["changed"] = serde_json::json!(true);
+            Ok(())
+        });
+        let content = std::fs::read_to_string(&path).unwrap();
+        let mut permissions = std::fs::metadata(&path).unwrap().permissions();
+        permissions.set_readonly(false);
+        let _ = std::fs::set_permissions(&path, permissions);
+
+        assert!(result.is_err(), "read-only target should fail");
+        let parsed: serde_json::Value = serde_json::from_str(&content).unwrap();
+        assert_eq!(parsed["keep"], true);
+        assert!(parsed.get("changed").is_none());
+        let leftovers: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().to_string())
+            .filter(|name| name.ends_with(".tmp"))
+            .collect();
+        assert!(
+            leftovers.is_empty(),
+            "temp files left behind: {leftovers:?}"
+        );
     }
 
     #[test]

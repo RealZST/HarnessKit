@@ -17,6 +17,7 @@ pub mod penguin;
 pub mod pi;
 pub mod qoder;
 pub mod windsurf;
+pub mod zcode;
 
 use crate::models::ConfigScope;
 use std::path::{Path, PathBuf};
@@ -339,6 +340,36 @@ pub struct HookEntry {
     pub enabled: bool,
 }
 
+/// The single command string for a ZCode hook handler.
+///
+/// ZCode wires a command hook as `{type:"command", command: "<shell string>"}`
+/// and a process hook as `{type:"process", command: "<exe>", args: [...]}`.
+/// HarnessKit's [`HookEntry`] stores one command string, so a process handler
+/// is rendered as the executable plus its (shell-quoted when needed) args.
+pub(crate) fn zcode_hook_command(handler: &serde_json::Value) -> Option<String> {
+    let command = handler.get("command").and_then(|v| v.as_str())?;
+    match handler.get("type").and_then(|v| v.as_str()) {
+        Some("process") => {
+            let mut out = command.to_string();
+            if let Some(args) = handler.get("args").and_then(|v| v.as_array()) {
+                for arg in args.iter().filter_map(|a| a.as_str()) {
+                    out.push(' ');
+                    if arg.is_empty() || arg.chars().any(|c| c.is_whitespace() || c == '"') {
+                        out.push('"');
+                        out.push_str(&arg.replace('"', "\\\""));
+                        out.push('"');
+                    } else {
+                        out.push_str(arg);
+                    }
+                }
+            }
+            Some(out)
+        }
+        Some("command") | None => Some(command.to_string()),
+        _ => None,
+    }
+}
+
 /// What one hook handler runs: a bare command string, `{"command": ...}`, or
 /// a prompt or agent hook `{"prompt": ...}`.
 pub(crate) fn hook_handler(handler: &serde_json::Value) -> Option<(&str, HookKind)> {
@@ -493,6 +524,10 @@ pub enum HookFormat {
     /// Each file has `{version, hooks: [{name, trigger, matcher?, action, timeout?}]}`.
     /// Only command actions map to HarnessKit's shell-command HookEntry model.
     KiroIde,
+    /// ZCode: `config.json` -> `hooks: { enabled: bool, events: { "<Event>": [
+    /// {matcher?, hooks: [{type: "command"|"process", command, args?, ...}]} ] } }`.
+    /// Configuration-file hooks only run when `hooks.enabled` is true.
+    Zcode,
     /// Agent does not support hooks
     None,
 }
@@ -532,8 +567,7 @@ pub enum McpFormat {
     HermesYaml,
     /// DeepSeek Harness: MCP servers are `@deepseek-ai/dsh-mcp-client` plugin
     /// rows in cordis patch files (YAML top-level array with `!!js` tags), not
-    /// a server map. Generic JSON/TOML writers must never touch these files —
-    /// every deployer arm for this variant errors; toggling goes through the
+    /// a server map. Generic JSON/TOML writers must never touch these files —    /// every deployer arm for this variant errors; toggling goes through the
     /// native in-place path (`set_dsh_mcp_enabled`).
     DshCordis,
     /// Grok Build TOML `[mcp_servers.<name>]` — same table shape as Codex
@@ -548,6 +582,13 @@ pub enum McpFormat {
     /// file (JSON5 hand-edited, comments must survive) — dedicated CST arms
     /// in the deployer only.
     OpenClawJson5,
+    /// ZCode `~/.zcode/cli/config.json`: nested `mcp.servers` map (a plain
+    /// JSON file, unlike OpenClaw's JSON5). Entries carry a `type`
+    /// discriminator (`stdio`/`http`/`sse`) like the TypeAndUrl agents, so
+    /// readers use `parse_type_url` and writers use a dedicated nested-key
+    /// JSON writer. No native per-server `enabled`, so toggling uses the
+    /// remove + DB snapshot path.
+    Zcode,
 }
 
 /// How an agent's config spells a remote (HTTP/SSE) MCP entry.
@@ -1080,6 +1121,7 @@ pub fn all_adapters() -> Vec<Box<dyn AgentAdapter>> {
         Box::new(openclaw::OpenClawAdapter::new()),
         Box::new(penguin::PenguinAdapter::new()),
         Box::new(pi::PiAdapter::new()),
+        Box::new(zcode::ZcodeAdapter::new()),
     ]
 }
 
@@ -1163,9 +1205,9 @@ mod tests {
     }
 
     #[test]
-    fn test_all_adapters_returns_eighteen() {
+    fn test_all_adapters_returns_nineteen() {
         let adapters = all_adapters();
-        assert_eq!(adapters.len(), 18);
+        assert_eq!(adapters.len(), 19);
         let names: Vec<&str> = adapters.iter().map(|a| a.name()).collect();
         assert_eq!(
             names,
@@ -1188,6 +1230,7 @@ mod tests {
                 "openclaw",
                 "penguin",
                 "pi",
+                "zcode",
             ]
         );
     }
@@ -1283,6 +1326,7 @@ mod tests {
             ("openclaw", false, false, false, false, true), // global-only: gateway state dir; hooks are JS handlers
             ("penguin", false, false, false, false, true), // read-only discovery; no hook format, like dsh
             ("pi", true, true, false, false, true), // TS/JS extensions; MCP has native per-entry enabled; no shell hooks
+            ("zcode", true, false, false, true, true), // nested mcp.servers; project MCP merge pending; hooks in config.json hooks.events (verified 2026-12-23)
         ];
 
         let adapters = all_adapters();
@@ -1437,7 +1481,8 @@ mod tests {
             ("qoder", ".agents/skills"), // Universal standard alias, confirmed in app.asar
             ("qoder-cn", ".agents/skills"), // same
             ("pi", ".pi/skills"),
-            // hermes is global-only — no project skill dir (hermes-agent#4667).
+            ("zcode", ".agents/skills"), // Universal standard alias, verified in local config
+                                         // hermes is global-only — no project skill dir (hermes-agent#4667).
         ]
         .into_iter()
         .collect();
