@@ -76,6 +76,7 @@ HarnessKit 通过统一界面管理 **全部五种扩展类型** —— **Skill*
 | **OpenClaw** | ✓ | ✓ | — | — | ✓ |
 | **PenguinHarness** | ✓ | — | — | — | — |
 | **Pi** | ✓ | ✓ | ✓ | — | ✓ |
+| **Rovo CLI** | ✓ | — | — | — | — |
 
 <small><i>* "—" 表示 HarnessKit 目前还不管理该 Agent 的这类扩展。</i></small>
 

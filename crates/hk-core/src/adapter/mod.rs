@@ -16,6 +16,7 @@ pub mod opencode;
 pub mod penguin;
 pub mod pi;
 pub mod qoder;
+pub mod rovo;
 pub mod windsurf;
 
 use crate::models::ConfigScope;
@@ -1080,6 +1081,7 @@ pub fn all_adapters() -> Vec<Box<dyn AgentAdapter>> {
         Box::new(openclaw::OpenClawAdapter::new()),
         Box::new(penguin::PenguinAdapter::new()),
         Box::new(pi::PiAdapter::new()),
+        Box::new(rovo::RovoAdapter::default()),
     ]
 }
 
@@ -1130,10 +1132,10 @@ mod tests {
                     assert!(caps.mcp_remote.http);
                     assert!(!caps.mcp_remote.sse);
                 }
-                "openclaw" | "penguin" => {
+                "openclaw" | "penguin" | "rovo" => {
                     // OpenClaw: remote MCP writes are a follow-up PR, so the
                     // schema reports Unsupported until a dedicated writer spells
-                    // {url, transport}. PenguinHarness: no MCP writer yet.
+                    // {url, transport}. PenguinHarness and Rovo CLI have no MCP writer.
                     // UI install-gating must match.
                     assert!(!caps.mcp_remote.http);
                     assert!(!caps.mcp_remote.sse);
@@ -1148,14 +1150,12 @@ mod tests {
 
     #[test]
     fn mcp_supported_capability_derivation() {
-        // penguin keeps MCP servers per agent inside system_config.yaml and
-        // the adapter does not write that file yet; every other adapter has
-        // a global MCP config HarnessKit writes.
+        // PenguinHarness and Rovo CLI do not expose writable MCP configs.
         for a in all_adapters() {
             let caps = crate::models::AgentCapabilities::from_adapter(a.as_ref());
             assert_eq!(
                 caps.mcp_supported,
-                a.name() != "penguin",
+                !matches!(a.name(), "penguin" | "rovo"),
                 "{} mcp_supported",
                 a.name()
             );
@@ -1163,9 +1163,9 @@ mod tests {
     }
 
     #[test]
-    fn test_all_adapters_returns_eighteen() {
+    fn test_all_adapters_returns_nineteen() {
         let adapters = all_adapters();
-        assert_eq!(adapters.len(), 18);
+        assert_eq!(adapters.len(), 19);
         let names: Vec<&str> = adapters.iter().map(|a| a.name()).collect();
         assert_eq!(
             names,
@@ -1188,6 +1188,7 @@ mod tests {
                 "openclaw",
                 "penguin",
                 "pi",
+                "rovo",
             ]
         );
     }
@@ -1211,7 +1212,7 @@ mod tests {
         // hurting cross-machine portability.
         for name in [
             "claude", "codex", "gemini", "cursor", "copilot", "opencode", "hermes", "kiro", "omp",
-            "dsh", "grok", "penguin", "pi",
+            "dsh", "grok", "penguin", "pi", "rovo",
         ] {
             assert!(
                 !by_name[name].needs_path_injection(),
@@ -1281,6 +1282,7 @@ mod tests {
             ("qoder", true, false, true, true, true), // project MCP merge pending
             ("qoder-cn", true, false, true, true, true), // project MCP merge pending
             ("openclaw", false, false, false, false, true), // global-only: gateway state dir; hooks are JS handlers
+            ("rovo", false, false, false, false, false),    // personal skills only
             ("penguin", false, false, false, false, true), // read-only discovery; no hook format, like dsh
             ("pi", true, true, false, false, true), // TS/JS extensions; MCP has native per-entry enabled; no shell hooks
         ];
@@ -1405,8 +1407,8 @@ mod tests {
         // skill concept, drop it from this assertion explicitly.
         let adapters = all_adapters();
         for a in &adapters {
-            if matches!(a.name(), "hermes" | "openclaw" | "penguin") {
-                continue; // global-only: no project skill dir (hermes-agent#4667; OpenClaw discovers skills from configured workspaces, never the cwd — docs.openclaw.ai/tools/skills; PenguinHarness stores agent state below its data root)
+            if matches!(a.name(), "hermes" | "openclaw" | "penguin" | "rovo") {
+                continue; // global-only: no project skill dir (hermes-agent#4667; OpenClaw discovers skills from configured workspaces, never the cwd — docs.openclaw.ai/tools/skills; PenguinHarness stores agent state below its data root; Rovo CLI is limited to verified personal skills)
             }
             assert!(
                 !a.project_skill_dirs().is_empty(),
@@ -1442,8 +1444,8 @@ mod tests {
         .into_iter()
         .collect();
         for a in &adapters {
-            if matches!(a.name(), "hermes" | "openclaw" | "penguin") {
-                continue; // global-only: no project skill dir (hermes-agent#4667; OpenClaw discovers skills from configured workspaces, never the cwd — docs.openclaw.ai/tools/skills; PenguinHarness stores agent state below its data root)
+            if matches!(a.name(), "hermes" | "openclaw" | "penguin" | "rovo") {
+                continue; // global-only: no project skill dir (hermes-agent#4667; OpenClaw discovers skills from configured workspaces, never the cwd — docs.openclaw.ai/tools/skills; PenguinHarness stores agent state below its data root; Rovo CLI is limited to verified personal skills)
             }
             let actual = a.project_skill_dirs().into_iter().next().unwrap();
             let want = expected.get(a.name()).expect("adapter not in expected map");

@@ -2845,11 +2845,12 @@ mod tests {
         // exception list explicitly.
         let adapters = crate::adapter::all_adapters();
         for a in &adapters {
-            if matches!(a.name(), "hermes" | "openclaw" | "penguin") {
+            if matches!(a.name(), "hermes" | "openclaw" | "penguin" | "rovo") {
                 // global-only: no on-disk project convention (hermes-agent#4667;
                 // OpenClaw discovers skills from configured agent workspaces,
                 // never from the current directory — docs.openclaw.ai/tools/skills;
-                // PenguinHarness keeps projects below its own data root).
+                // PenguinHarness keeps projects below its own data root;
+                // Rovo CLI only exposes personal skills here).
                 continue;
             }
             assert!(

@@ -76,6 +76,7 @@ HarnessKit manages **all five extension types** from a unified interface — **S
 | **OpenClaw** | ✓ | ✓ | — | — | ✓ |
 | **PenguinHarness** | ✓ | — | — | — | — |
 | **Pi** | ✓ | ✓ | ✓ | — | ✓ |
+| **Rovo CLI** | ✓ | — | — | — | — |
 
 <small><i>* "—" means HarnessKit does not manage this extension type for the agent yet.</i></small>
 
