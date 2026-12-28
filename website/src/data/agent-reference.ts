@@ -521,23 +521,20 @@ export const AGENT_REFERENCE: readonly AgentReference[] = [
   {
     id: "zcode",
     homeDir: "~/.zcode/",
-    skillDirs: { global: ["~/.agents/skills/"], project: ["<project>/.agents/skills/"] },
+    skillDirs: {
+      global: ["~/.zcode/skills/", "~/.agents/skills/"],
+      project: ["<project>/.zcode/skills/", "<project>/.agents/skills/"],
+    },
     readsSharedAgentsSkills: true,
     mcp: { file: "~/.zcode/cli/config.json", format: "JSON", key: "mcp.servers" },
     rulesFiles: ["~/.zcode/AGENTS.md", "<project>/AGENTS.md"],
-    hooks: {
-      file: "~/.zcode/cli/config.json",
-      nativeFormat: "ZCode JSON",
-      eventNames: "Claude Code",
-    },
-    nativeDisable: {},
+    hooks: { file: "~/.zcode/cli/config.json", nativeFormat: "ZCode JSON", eventNames: "Claude Code" },
+    nativeDisable: { mcp: "Sets `enabled: false` on the server.", hook: "Sets `enabled: false` on the hook." },
     notes: [
-      "ZCode keeps its configuration in `~/.zcode/cli/config.json`.",
-      "HarnessKit doesn't manage ZCode's project-level MCP servers or hooks.",
-      "ZCode process hook handlers are shown as one command string: the executable followed by its arguments.",
-      "ZCode only runs config-file hooks when `hooks.enabled` is true; HarnessKit sets it when deploying a hook.",
-      "HarnessKit toggles ZCode plugins in `plugins.enabledPlugins` without renaming cache files.",
-      "ZCode hook metadata such as `timeoutMs` and `statusMessage`, and per-handler or per-server `enabled` flags, are not shown in HarnessKit yet.",
+      "HarnessKit lists the plugins you install in ZCode, not the ones built into it.",
+      "HarnessKit does not read the MCP servers and hooks in a project's `.zcode/config.json` yet.",
+      "ZCode reads `~/.agents/mcp.json` only while its own config holds no MCP server. HarnessKit does not list the servers in that file, and once it installs a server to ZCode, ZCode stops reading it.",
+      "ZCode runs the hooks in its config file only while `hooks.enabled` is `true`. When HarnessKit installs or enables a hook and that switch is off, it turns the switch on and sets `enabled: false` on the hooks already in the file, so they stay off.",
     ],
   },
 ];

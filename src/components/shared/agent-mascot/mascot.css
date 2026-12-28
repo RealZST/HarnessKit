@@ -2635,86 +2635,58 @@
   }
 }
 
-/* === ZCode ===
-   Official ZCode app icon (black rounded tile + white geometric Z), used as
-   an image so the mark is pixel-identical to the brand asset.
-   Three states:
-   - Idle / after any animation ends: scheme C — a continuous diagonal
-     highlight sweep across the icon (always on, the resting display).
-   - Hover (icon placed on an agent): scheme 2 — one 360deg spin with a
-     slight scale-up.
-   - Click: scheme 4 — a 3D Y-axis flip (360deg), which takes priority over
-     the hover spin; once it finishes the icon returns to the idle sweep. */
-.mascot-zcode .zcode-icon {
-  position: relative;
-  display: inline-flex;
-  border-radius: 22%;
-  overflow: hidden;
-  transform-origin: center;
-  transition: filter 0.25s ease;
+/* === ZCode === */
+/* The Z is three strokes, and the last one sits where a terminal's cursor
+   would. Nothing moves at rest. */
+.mascot-zcode .zcode-tile {
+  fill: var(--mascot-icon-color);
 }
-.mascot-zcode .zcode-img {
-  width: 100%;
-  height: 100%;
-  display: block;
-  user-select: none;
-  pointer-events: none;
-}
-.mascot-zcode .zcode-icon::after {
-  content: "";
-  position: absolute;
-  top: -20%;
-  left: -70%;
-  width: 45%;
-  height: 140%;
-  background: linear-gradient(
-    90deg,
-    rgba(255, 255, 255, 0) 0%,
-    rgba(255, 255, 255, 0.55) 50%,
-    rgba(255, 255, 255, 0) 100%
-  );
-  transform: skewX(-18deg);
-  pointer-events: none;
-  /* Scheme C: default idle glow, always running */
-  animation: zcode-sweep-loop 1.6s ease-in-out infinite;
+.mascot-zcode .zcode-mark {
+  fill: var(--mascot-bg-color);
 }
 
-/* Hover: scheme 2 — spin once */
-.mascot-zcode.is-animated .zcode-icon {
-  animation: zcode-spin 0.65s cubic-bezier(0.3, 0.8, 0.3, 1);
+/* Hover: the bottom stroke blinks like a cursor. It goes dark first, so the
+   pointer gets an answer at once. */
+.mascot-zcode.is-animated .zcode-bottom {
+  animation: zcode-blink 1s steps(1, end) infinite;
+}
+@keyframes zcode-blink {
+  0% {
+    opacity: 0;
+  }
+  50%,
+  100% {
+    opacity: 1;
+  }
 }
 
-/* Click: scheme 4 — 3D flip; declared after hover so it wins while both
-   classes are present. */
-.mascot-zcode.is-clicked .zcode-icon {
-  animation: zcode-flip 0.75s ease;
+/* Click: the Z is typed again, a stroke at a time in the order it is
+   written. `both` keeps each stroke hidden until its turn. Declared after
+   the hover rule, so a click on a hovered card wins the bottom stroke and
+   hands it back to the blink when it ends. */
+.mascot-zcode.is-clicked .zcode-top {
+  animation: zcode-stroke-across 0.16s cubic-bezier(0.2, 0.8, 0.3, 1) 0.12s
+    both;
 }
-
-/* Click while still hovered: keep the hover spin in the list alongside the
-   flip so the spin continues (not restarts) when is-clicked clears; the
-   later flip wins the transform while it runs, then the resting glow sweep
-   takes over. */
-.mascot-zcode.is-animated.is-clicked .zcode-icon {
-  animation:
-    zcode-spin 0.65s cubic-bezier(0.3, 0.8, 0.3, 1),
-    zcode-flip 0.75s ease;
+.mascot-zcode.is-clicked .zcode-slash {
+  animation: zcode-stroke-down 0.2s cubic-bezier(0.2, 0.8, 0.3, 1) 0.36s both;
 }
-
-@keyframes zcode-sweep-loop {
-  0%   { left: -70%; opacity: 0; }
-  10%  { opacity: 0.85; }
-  55%  { left: 130%; opacity: 0; }
-  100% { left: 130%; opacity: 0; }
+.mascot-zcode.is-clicked .zcode-bottom {
+  animation: zcode-stroke-across 0.16s cubic-bezier(0.2, 0.8, 0.3, 1) 0.64s
+    both;
 }
-@keyframes zcode-spin {
-  0%   { transform: rotate(0deg) scale(1); }
-  50%  { transform: rotate(180deg) scale(1.1); }
-  100% { transform: rotate(360deg) scale(1); }
+@keyframes zcode-stroke-across {
+  from {
+    opacity: 0;
+    transform: translateX(-70px);
+  }
 }
-@keyframes zcode-flip {
-  0%   { transform: perspective(260px) rotateY(0deg); }
-  50%  { transform: perspective(260px) rotateY(180deg) scale(1.08); }
-  100% { transform: perspective(260px) rotateY(360deg) scale(1); }
+/* Down the slash's own slope. */
+@keyframes zcode-stroke-down {
+  from {
+    opacity: 0;
+    transform: translate(62px, -88px);
+  }
 }
 
 /* === Reduced Motion === */
@@ -2747,8 +2719,6 @@
   /* rovo's half turn also runs on the way back, after `.is-animated` has
      gone, so its layer is named without the class */
   .mascot-rovo .rovo-turn,
-  .mascot-zcode .zcode-icon::after,
-  .mascot-zcode.is-animated,
   .mascot-zcode.is-animated *,
   .mascot-fallback.is-animated *,
   .mascot-claude.is-clicked,

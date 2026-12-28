@@ -280,7 +280,7 @@ const FLOAT_DELAYS: Record<OnboardingAgent, number> = {
   penguin: 2.5,
   pi: 2.3,
   rovo: 2.7,
-  zcode: 2.7,
+  zcode: 1.5,
 };
 const SCATTER_POSITIONS: Record<
   OnboardingAgent,

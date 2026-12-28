@@ -29,8 +29,8 @@ const CLICK_DURATIONS: Partial<Record<AgentInfo["name"], number>> = {
   pi: 3200,
   // the colours run two laps in 1.5s
   rovo: 1550,
-  // scheme 4: 3D flip 0.75s
-  zcode: 750,
+  // the last of the three strokes lands at 0.8s
+  zcode: 900,
 };
 
 export function AgentCard({ agent }: AgentCardProps) {

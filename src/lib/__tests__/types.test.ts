@@ -279,7 +279,6 @@ describe("agentDisplayName", () => {
     expect(agentDisplayName("qoder-cn")).toBe("Qoder CN");
     expect(agentDisplayName("penguin")).toBe("Penguin");
     expect(agentDisplayName("rovo")).toBe("Rovo CLI");
-    expect(agentDisplayName("zcode")).toBe("ZCode");
   });
 
   it("capitalizes first letter for unknown agents", () => {
