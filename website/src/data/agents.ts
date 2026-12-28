@@ -25,6 +25,7 @@ export const AGENTS: readonly Agent[] = [
   { id: "openclaw", name: "OpenClaw", supports: ["skill", "mcp", "cli"] },
   { id: "penguin", name: "PenguinHarness", supports: ["skill"] },
   { id: "pi", name: "Pi", supports: ["skill", "mcp", "plugin", "cli"] },
+  { id: "rovo", name: "Rovo CLI", supports: ["skill"] },
 ];
 
 export const AGENT_COUNT = AGENTS.length;

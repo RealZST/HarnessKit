@@ -503,6 +503,21 @@ export const AGENT_REFERENCE: readonly AgentReference[] = [
       "HarnessKit doesn't read the `skills` filter in Pi's `settings.json`, so a skill excluded there still shows as on.",
     ],
   },
+  {
+    id: "rovo",
+    homeDir: "~/.rovo/",
+    skillDirs: { global: ["~/.rovo/skills/", "~/.agents/skills/"], project: [] },
+    readsSharedAgentsSkills: true,
+    mcp: null,
+    rulesFiles: ["~/.rovo/AGENTS.md"],
+    hooks: null,
+    nativeDisable: {},
+    notes: [
+      "HarnessKit does not read Rovo CLI MCP servers or hooks yet.",
+      "Rovo CLI has no project scope in HarnessKit.",
+      "HarnessKit does not read `~/.rovodev/`, the folder of the older Rovo Dev CLI.",
+    ],
+  },
 ];
 
 /** The record for one agent id. Throws on an unknown id so a typo in a page fails the build. */

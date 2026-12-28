@@ -1282,7 +1282,7 @@ mod tests {
             ("qoder", true, false, true, true, true), // project MCP merge pending
             ("qoder-cn", true, false, true, true, true), // project MCP merge pending
             ("openclaw", false, false, false, false, true), // global-only: gateway state dir; hooks are JS handlers
-            ("rovo", false, false, false, false, false),    // personal skills only
+            ("rovo", false, false, false, false, true),     // personal skills only
             ("penguin", false, false, false, false, true), // read-only discovery; no hook format, like dsh
             ("pi", true, true, false, false, true), // TS/JS extensions; MCP has native per-entry enabled; no shell hooks
         ];

@@ -27,6 +27,8 @@ const CLICK_DURATIONS: Partial<Record<AgentInfo["name"], number>> = {
   penguin: 1650,
   // the tetris replay is one 3s clock: four pieces, flash, settle, pick-up
   pi: 3200,
+  // the colours run two laps in 1.5s
+  rovo: 1550,
 };
 
 export function AgentCard({ agent }: AgentCardProps) {

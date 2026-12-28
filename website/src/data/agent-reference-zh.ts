@@ -142,4 +142,12 @@ export const AGENT_REFERENCE_ZH: Readonly<Record<string, Sentences>> = {
       "HarnessKit 不读取 Pi 的 `settings.json` 中的 `skills` 过滤规则，因此在那里排除的 skill 仍显示为已启用。",
     ],
   },
+  rovo: {
+    nativeDisable: {},
+    notes: [
+      "HarnessKit 暂不读取 Rovo CLI 的 MCP server 和 hook。",
+      "在 HarnessKit 中，Rovo CLI 没有项目范围。",
+      "HarnessKit 不读取旧版 Rovo Dev CLI 的文件夹 `~/.rovodev/`。",
+    ],
+  },
 };
