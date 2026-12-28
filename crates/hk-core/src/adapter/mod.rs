@@ -19,6 +19,7 @@ pub mod pi;
 pub mod qoder;
 pub mod rovo;
 pub mod windsurf;
+pub mod zcode;
 
 use crate::models::ConfigScope;
 use std::path::{Path, PathBuf};
@@ -496,6 +497,12 @@ pub enum HookFormat {
     /// Each file has `{version, hooks: [{name, trigger, matcher?, action, timeout?}]}`.
     /// Only command actions map to HarnessKit's shell-command HookEntry model.
     KiroIde,
+    /// ZCode `config.json`: Claude's groups one level down, beside a switch
+    /// for the whole file:
+    /// {"hooks": {"enabled": true, "events": {"Event": [{"matcher": "...", "hooks": [<handler>]}]}}}.
+    /// A handler is `{type: "command", command}` or `{type: "process",
+    /// command, args}`, and carries its own `enabled` flag.
+    Zcode,
     /// Agent does not support hooks
     None,
 }
@@ -551,6 +558,10 @@ pub enum McpFormat {
     /// file (JSON5 hand-edited, comments must survive) — dedicated CST arms
     /// in the deployer only.
     OpenClawJson5,
+    /// ZCode `config.json` with nested `mcp.servers`, each entry in the
+    /// `mcpServers` shape. Entries keep a native `enabled` flag, so toggling
+    /// flips it in place (`set_mcp_server_enabled_flag`).
+    Zcode,
 }
 
 /// How an agent's config spells a remote (HTTP/SSE) MCP entry.
@@ -1086,6 +1097,7 @@ pub fn all_adapters() -> Vec<Box<dyn AgentAdapter>> {
         Box::new(penguin::PenguinAdapter::new()),
         Box::new(pi::PiAdapter::new()),
         Box::new(rovo::RovoAdapter::default()),
+        Box::new(zcode::ZcodeAdapter::default()),
     ]
 }
 
@@ -1167,9 +1179,9 @@ mod tests {
     }
 
     #[test]
-    fn test_all_adapters_returns_nineteen() {
+    fn test_all_adapters_returns_twenty() {
         let adapters = all_adapters();
-        assert_eq!(adapters.len(), 19);
+        assert_eq!(adapters.len(), 20);
         let names: Vec<&str> = adapters.iter().map(|a| a.name()).collect();
         assert_eq!(
             names,
@@ -1193,6 +1205,7 @@ mod tests {
                 "penguin",
                 "pi",
                 "rovo",
+                "zcode",
             ]
         );
     }
@@ -1233,7 +1246,7 @@ mod tests {
         for a in &adapters {
             let expected = matches!(
                 a.name(),
-                "hermes" | "kiro" | "omp" | "dsh" | "grok" | "openclaw" | "pi" | "codex"
+                "hermes" | "kiro" | "omp" | "dsh" | "grok" | "openclaw" | "pi" | "codex" | "zcode"
             );
             assert_eq!(
                 a.supports_native_mcp_toggle(),
@@ -1289,6 +1302,7 @@ mod tests {
             ("rovo", false, false, false, false, true),     // personal skills only
             ("penguin", false, false, false, false, true), // read-only discovery; no hook format, like dsh
             ("pi", true, true, false, false, true), // TS/JS extensions; MCP has native per-entry enabled; no shell hooks
+            ("zcode", true, false, false, true, true), // project config.json (MCP, hooks) not modelled
         ];
 
         let adapters = all_adapters();
@@ -1444,6 +1458,7 @@ mod tests {
             ("qoder", ".agents/skills"), // Universal standard alias, confirmed in app.asar
             ("qoder-cn", ".agents/skills"), // same
             ("pi", ".pi/skills"),
+            ("zcode", ".zcode/skills"),
             // hermes is global-only — no project skill dir (hermes-agent#4667).
         ]
         .into_iter()

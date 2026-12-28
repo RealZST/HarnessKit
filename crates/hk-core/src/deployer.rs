@@ -211,20 +211,21 @@ pub fn ensure_path_injection(entry: &mut crate::adapter::McpServerEntry) {
     }
 }
 
-/// Top-level JSON key under which each JSON-based MCP format stores server
-/// entries. The format → key mapping is the only thing that varies between
-/// JSON-format agents in the remove/restore/read paths, so centralizing it
-/// here keeps that knowledge in one place and forces explicit handling of
+/// The keys leading to the name → entry map of each JSON-based MCP format.
+/// The format → path mapping is the only thing that varies between
+/// JSON-format agents in the deploy/remove/restore/read paths, so centralizing
+/// it here keeps that knowledge in one place and forces explicit handling of
 /// every JSON variant via the compiler-checked match.
 ///
 /// Toml and Opencode are excluded — both formats route to dedicated
 /// functions (`*_toml` / `*_opencode`) before this helper is reached.
-/// Centralizing the format → key map this way forces every variant to be
+/// Centralizing the format → path map this way forces every variant to be
 /// considered when a new MCP-supporting agent is added.
-fn json_top_key(format: McpFormat) -> &'static str {
+fn json_servers_path(format: McpFormat) -> &'static [&'static str] {
     match format {
-        McpFormat::McpServers => "mcpServers",
-        McpFormat::Servers => "servers",
+        McpFormat::McpServers => &["mcpServers"],
+        McpFormat::Servers => &["servers"],
+        McpFormat::Zcode => &["mcp", "servers"],
         McpFormat::Toml => unreachable!("Toml format uses a separate TOML code path"),
         McpFormat::Opencode => {
             unreachable!("Opencode format routes through dedicated CST helpers")
@@ -253,6 +254,45 @@ fn json_top_key(format: McpFormat) -> &'static str {
     }
 }
 
+/// The JSON object `path` leads to, if every step is there.
+fn json_object_at<'a>(
+    config: &'a serde_json::Value,
+    path: &[&str],
+) -> Option<&'a serde_json::Map<String, serde_json::Value>> {
+    path.iter()
+        .try_fold(config, |value, key| value.get(key))?
+        .as_object()
+}
+
+fn json_object_at_mut<'a>(
+    config: &'a mut serde_json::Value,
+    path: &[&str],
+) -> Option<&'a mut serde_json::Map<String, serde_json::Value>> {
+    path.iter()
+        .try_fold(config, |value, key| value.get_mut(key))?
+        .as_object_mut()
+}
+
+/// The JSON object `path` leads to, creating the steps that are missing.
+fn json_object_at_or_insert<'a>(
+    config: &'a mut serde_json::Value,
+    path: &[&str],
+) -> Result<&'a mut serde_json::Map<String, serde_json::Value>, HkError> {
+    let mut object = config
+        .as_object_mut()
+        .ok_or_else(|| HkError::ConfigCorrupted("Config is not an object".into()))?;
+    for (depth, key) in path.iter().enumerate() {
+        object = object
+            .entry(*key)
+            .or_insert_with(|| serde_json::json!({}))
+            .as_object_mut()
+            .ok_or_else(|| {
+                HkError::ConfigCorrupted(format!("{} is not an object", path[..=depth].join(".")))
+            })?;
+    }
+    Ok(object)
+}
+
 /// Deploy an MCP server config entry into the target agent's config file.
 /// Format varies by agent — see `McpFormat`. Remote (HTTP/SSE) entries are
 /// validated against the target's `RemoteMcpSchema` first: a target that
@@ -270,10 +310,9 @@ pub fn deploy_mcp_server(
         validate_remote_mcp_target(entry, adapter.name(), remote_schema)?;
     }
     match adapter.mcp_format() {
-        McpFormat::McpServers => {
-            deploy_mcp_server_json(config_path, entry, "mcpServers", remote_schema)
+        format @ (McpFormat::McpServers | McpFormat::Servers | McpFormat::Zcode) => {
+            deploy_mcp_server_json(config_path, entry, json_servers_path(format), remote_schema)
         }
-        McpFormat::Servers => deploy_mcp_server_json(config_path, entry, "servers", remote_schema),
         McpFormat::Toml => deploy_mcp_server_toml(config_path, entry),
         McpFormat::Opencode => deploy_mcp_server_opencode(config_path, entry),
         McpFormat::HermesYaml => deploy_mcp_server_hermes_yaml(config_path, entry),
@@ -381,23 +420,17 @@ fn build_mcp_json_value(
 }
 
 /// JSON-based MCP deploy (Claude, Gemini, Cursor, Antigravity, Copilot,
-/// Windsurf, Kiro, omp, Pi). `top_key` is "mcpServers" or "servers" depending
-/// on the agent; `remote` picks the agent's remote-entry spelling.
+/// Windsurf, Kiro, omp, Pi, ZCode). `servers_path` holds the keys leading to
+/// the agent's server map ("mcpServers", "servers", or ZCode's "mcp" then
+/// "servers"); `remote` picks the agent's remote-entry spelling.
 fn deploy_mcp_server_json(
     config_path: &Path,
     entry: &McpServerEntry,
-    top_key: &str,
+    servers_path: &[&str],
     remote: RemoteMcpSchema,
 ) -> Result<(), HkError> {
     locked_modify_json(config_path, |config| {
-        let servers = config
-            .as_object_mut()
-            .ok_or_else(|| HkError::ConfigCorrupted("Config is not an object".into()))?
-            .entry(top_key)
-            .or_insert_with(|| serde_json::json!({}));
-        servers
-            .as_object_mut()
-            .ok_or_else(|| HkError::ConfigCorrupted(format!("{} is not an object", top_key)))?
+        json_object_at_or_insert(config, servers_path)?
             .insert(entry.name.clone(), build_mcp_json_value(entry, remote)?);
         Ok(())
     })
@@ -1145,27 +1178,32 @@ pub fn set_kiro_mcp_enabled(
     })
 }
 
-/// Flip a `mcpServers.<name>.enabled` flag in place, leaving every other key
-/// of the entry untouched. Absent means enabled (omp mcp-config.md, pi
-/// mcp.md: "skip when false"), so enabling removes the key rather than
-/// writing `true`. For agents whose mcp.json carries this native per-entry
-/// flag (omp, pi).
+/// Flip a server entry's `enabled` flag in place, leaving every other key of
+/// the entry untouched. Absent means enabled (omp mcp-config.md, pi mcp.md:
+/// "skip when false"; ZCode: "servers without this field are enabled"), so
+/// enabling removes the key rather than writing `true`. For agents whose
+/// JSON config carries this native per-entry flag (omp, pi, zcode).
 pub fn set_mcp_server_enabled_flag(
     config_path: &Path,
+    format: McpFormat,
     server_name: &str,
     enabled: bool,
 ) -> Result<(), HkError> {
     locked_modify_json(config_path, |config| {
-        let servers = config
-            .get_mut("mcpServers")
-            .and_then(|v| v.as_object_mut())
-            .ok_or_else(|| HkError::NotFound("No mcpServers block found".into()))?;
+        let servers_path = json_servers_path(format);
+        let servers = json_object_at_mut(config, servers_path).ok_or_else(|| {
+            HkError::NotFound(format!("No {} block found", servers_path.join(".")))
+        })?;
         let server = servers
             .get_mut(server_name)
             .and_then(|v| v.as_object_mut())
             .ok_or_else(|| HkError::NotFound(format!("MCP server '{server_name}' not found")))?;
         if enabled {
             server.remove("enabled");
+            // ZCode also reads `enable`, where `false` wins over `enabled`.
+            if format == McpFormat::Zcode {
+                server.remove("enable");
+            }
         } else {
             server.insert("enabled".into(), serde_json::Value::Bool(false));
         }
@@ -1191,7 +1229,12 @@ pub fn set_omp_mcp_enabled(
     server_name: &str,
     enabled: bool,
 ) -> Result<(), HkError> {
-    set_mcp_server_enabled_flag(entry_config_path, server_name, enabled)?;
+    set_mcp_server_enabled_flag(
+        entry_config_path,
+        McpFormat::McpServers,
+        server_name,
+        enabled,
+    )?;
     // A missing user file can't contain the name — don't create one just to
     // scrub it.
     if !user_config_path.exists() {
@@ -1912,9 +1955,91 @@ fn hook_handler_value(entry: &HookEntry) -> serde_json::Value {
     }
 }
 
-/// True if a handler runs `command`, as a command or as a prompt.
-fn handler_runs(handler: &serde_json::Value, command: &str) -> bool {
-    hook_handler(handler).is_some_and(|(text, _)| text == command)
+/// True if a handler runs `command`, as a command or as a prompt, read the
+/// way that format's reader lists it.
+fn handler_runs(format: HookFormat, handler: &serde_json::Value, command: &str) -> bool {
+    match format {
+        HookFormat::Zcode => {
+            crate::adapter::zcode::hook_command(handler).is_some_and(|text| text == command)
+        }
+        _ => hook_handler(handler).is_some_and(|(text, _)| text == command),
+    }
+}
+
+/// The keys leading to the event → hooks map of a JSON hooks file. ZCode
+/// keeps it one level down, beside the `hooks.enabled` switch.
+fn hook_events_path(format: HookFormat) -> &'static [&'static str] {
+    match format {
+        HookFormat::Zcode => &["hooks", "events"],
+        _ => &["hooks"],
+    }
+}
+
+/// Turn on the switch ZCode gates a config file's hooks with. The hooks that
+/// sat idle in this file while it was off are marked `enabled: false` first,
+/// so that of them only the one being installed or enabled starts to run.
+fn turn_zcode_hooks_on(hooks: &mut serde_json::Map<String, serde_json::Value>) {
+    if hooks.get("enabled").and_then(|v| v.as_bool()) == Some(true) {
+        return;
+    }
+    let idle_handlers = hooks
+        .get_mut("events")
+        .and_then(|v| v.as_object_mut())
+        .into_iter()
+        .flat_map(|events| events.values_mut())
+        .filter_map(|groups| groups.as_array_mut())
+        .flatten()
+        .filter_map(|group| group.get_mut("hooks")?.as_array_mut())
+        .flatten()
+        .filter_map(|handler| handler.as_object_mut());
+    for handler in idle_handlers {
+        handler.insert("enabled".into(), serde_json::Value::Bool(false));
+    }
+    hooks.insert("enabled".into(), serde_json::Value::Bool(true));
+}
+
+/// Flip a ZCode hook's native `enabled` flag in place, keeping the entry in
+/// the file — the switch ZCode's own Settings page flips.
+pub fn set_zcode_hook_enabled(
+    config_path: &Path,
+    event: &str,
+    matcher: Option<&str>,
+    command: &str,
+    enabled: bool,
+) -> Result<(), HkError> {
+    locked_modify_json(config_path, |config| {
+        let hooks = json_object_at_mut(config, &["hooks"])
+            .ok_or_else(|| HkError::NotFound("No hooks block found".into()))?;
+        if enabled {
+            turn_zcode_hooks_on(hooks);
+        }
+        let mut handlers = hooks
+            .get_mut("events")
+            .and_then(|events| events.get_mut(event)?.as_array_mut())
+            .into_iter()
+            .flatten()
+            .filter(|group| group.get("matcher").and_then(|v| v.as_str()) == matcher)
+            .filter_map(|group| group.get_mut("hooks")?.as_array_mut())
+            .flatten()
+            .filter(|handler| handler_runs(HookFormat::Zcode, handler, command))
+            .filter_map(|handler| handler.as_object_mut())
+            .peekable();
+        if handlers.peek().is_none() {
+            return Err(HkError::NotFound(format!(
+                "Hook for '{event}' not found in config"
+            )));
+        }
+        // A handler without the flag runs, so enabling removes it: switching
+        // a hook off and on again leaves the file as it was.
+        for handler in handlers {
+            if enabled {
+                handler.remove("enabled");
+            } else {
+                handler.insert("enabled".into(), serde_json::Value::Bool(false));
+            }
+        }
+        Ok(())
+    })
 }
 
 /// True if an entry of a flat event array (Cursor, Copilot) is the
@@ -1927,7 +2052,7 @@ fn flat_hook_matches(
 ) -> bool {
     let runs = match format {
         HookFormat::Copilot => crate::adapter::copilot::hook_command(hook) == Some(command),
-        _ => hook.is_object() && handler_runs(hook, command),
+        _ => hook.is_object() && handler_runs(format, hook, command),
     };
     runs && hook.get("matcher").and_then(|v| v.as_str()) == matcher
 }
@@ -2127,25 +2252,26 @@ pub fn deploy_hook(
     }
     locked_modify_json(config_path, |config| {
         match format {
-            HookFormat::ClaudeLike => {
-                let hooks = config
-                    .as_object_mut()
-                    .ok_or_else(|| HkError::ConfigCorrupted("Config is not an object".into()))?
-                    .entry("hooks")
-                    .or_insert_with(|| serde_json::json!({}));
-                let event_arr = hooks
-                    .as_object_mut()
-                    .ok_or_else(|| HkError::ConfigCorrupted("hooks is not an object".into()))?
+            HookFormat::ClaudeLike | HookFormat::Zcode => {
+                // ZCode's docs warn that a `""` matcher keeps the whole
+                // config file from loading: there, "every tool" is the
+                // absence of one.
+                let matcher = entry
+                    .matcher
+                    .as_deref()
+                    .filter(|m| format != HookFormat::Zcode || !m.is_empty());
+                if format == HookFormat::Zcode {
+                    turn_zcode_hooks_on(json_object_at_or_insert(config, &["hooks"])?);
+                }
+                let arr = json_object_at_or_insert(config, hook_events_path(format))?
                     .entry(&entry.event)
-                    .or_insert_with(|| serde_json::json!([]));
-                let arr = event_arr
+                    .or_insert_with(|| serde_json::json!([]))
                     .as_array_mut()
                     .ok_or_else(|| HkError::ConfigCorrupted("hook event is not an array".into()))?;
 
-                let matcher_val = entry.matcher.as_deref().map(serde_json::Value::from);
-                let group = arr.iter_mut().find(|h| {
-                    h.get("matcher").and_then(|v| v.as_str()).map(String::from) == entry.matcher
-                });
+                let group = arr
+                    .iter_mut()
+                    .find(|h| h.get("matcher").and_then(|v| v.as_str()) == matcher);
                 let cmd_obj = hook_handler_value(entry);
                 if let Some(group) = group {
                     let cmds = group.as_object_mut().and_then(|o| {
@@ -2153,18 +2279,25 @@ pub fn deploy_hook(
                             .or_insert_with(|| serde_json::json!([]))
                             .as_array_mut()
                     });
-                    if let Some(cmds) = cmds
-                        && !cmds.iter().any(|c| handler_runs(c, &entry.command))
-                    {
-                        cmds.push(cmd_obj);
+                    if let Some(cmds) = cmds {
+                        let mut held = cmds
+                            .iter_mut()
+                            .filter(|c| handler_runs(format, c, &entry.command))
+                            .peekable();
+                        if held.peek().is_none() {
+                            cmds.push(cmd_obj);
+                        } else if format == HookFormat::Zcode {
+                            // The hook is in the file already, switched off
+                            // by its own flag: installing it switches it on.
+                            for handler in held.filter_map(|h| h.as_object_mut()) {
+                                handler.remove("enabled");
+                            }
+                        }
                     }
                 } else {
                     let mut group = serde_json::json!({ "hooks": [cmd_obj] });
-                    if let Some(m) = &matcher_val {
-                        group
-                            .as_object_mut()
-                            .unwrap()
-                            .insert("matcher".into(), m.clone());
+                    if let Some(matcher) = matcher {
+                        group["matcher"] = serde_json::Value::from(matcher);
                     }
                     arr.push(group);
                 }
@@ -2288,8 +2421,7 @@ pub fn remove_mcp_server(
         McpFormat::GrokToml => remove_mcp_server_grok_toml(config_path, server_name),
         McpFormat::OpenClawJson5 => remove_mcp_server_openclaw(config_path, server_name),
         _ => locked_modify_json(config_path, |config| {
-            let key = json_top_key(format);
-            if let Some(servers) = config.get_mut(key).and_then(|v| v.as_object_mut()) {
+            if let Some(servers) = json_object_at_mut(config, json_servers_path(format)) {
                 servers.remove(server_name);
             }
             Ok(())
@@ -2416,8 +2548,8 @@ pub fn remove_hook(
     }
     locked_modify_json(config_path, |config| {
         match format {
-            HookFormat::ClaudeLike => {
-                if let Some(hooks) = config.get_mut("hooks").and_then(|v| v.as_object_mut())
+            HookFormat::ClaudeLike | HookFormat::Zcode => {
+                if let Some(hooks) = json_object_at_mut(config, hook_events_path(format))
                     && let Some(event_arr) = hooks.get_mut(event).and_then(|v| v.as_array_mut())
                 {
                     for group in event_arr.iter_mut() {
@@ -2426,7 +2558,7 @@ pub fn remove_hook(
                             continue;
                         }
                         if let Some(cmds) = group.get_mut("hooks").and_then(|v| v.as_array_mut()) {
-                            cmds.retain(|c| !handler_runs(c, command));
+                            cmds.retain(|c| !handler_runs(format, c, command));
                         }
                     }
                     event_arr.retain(|h| {
@@ -2598,21 +2730,11 @@ pub fn restore_mcp_server(
             "OpenClaw MCP uses native in-place enable/disable (set_openclaw_mcp_enabled); \
              the remove+snapshot+restore path is never reached for openclaw"
         ),
-        _ => {
-            let key = json_top_key(format);
-            locked_modify_json(config_path, |config| {
-                let servers = config
-                    .as_object_mut()
-                    .ok_or_else(|| HkError::ConfigCorrupted("Config is not an object".into()))?
-                    .entry(key)
-                    .or_insert_with(|| serde_json::json!({}));
-                servers
-                    .as_object_mut()
-                    .ok_or_else(|| HkError::ConfigCorrupted(format!("{key} is not an object")))?
-                    .insert(server_name.to_string(), entry.clone());
-                Ok(())
-            })
-        }
+        _ => locked_modify_json(config_path, |config| {
+            json_object_at_or_insert(config, json_servers_path(format))?
+                .insert(server_name.to_string(), entry.clone());
+            Ok(())
+        }),
     }
 }
 
@@ -2650,21 +2772,13 @@ pub fn restore_hook(
     }
     locked_modify_json(config_path, |config| {
         match format {
-            HookFormat::ClaudeLike => {
-                let hooks = config
-                    .as_object_mut()
-                    .ok_or_else(|| HkError::ConfigCorrupted("Config is not an object".into()))?
-                    .entry("hooks")
-                    .or_insert_with(|| serde_json::json!({}));
-                let event_arr = hooks
-                    .as_object_mut()
-                    .ok_or_else(|| HkError::ConfigCorrupted("hooks is not an object".into()))?
+            HookFormat::ClaudeLike | HookFormat::Zcode => {
+                json_object_at_or_insert(config, hook_events_path(format))?
                     .entry(event)
-                    .or_insert_with(|| serde_json::json!([]));
-                let arr = event_arr
+                    .or_insert_with(|| serde_json::json!([]))
                     .as_array_mut()
-                    .ok_or_else(|| HkError::ConfigCorrupted("hook event is not an array".into()))?;
-                arr.push(entry.clone());
+                    .ok_or_else(|| HkError::ConfigCorrupted("hook event is not an array".into()))?
+                    .push(entry.clone());
             }
             HookFormat::Cursor | HookFormat::Copilot => {
                 config
@@ -2852,6 +2966,137 @@ pub fn remove_codex_plugin_entry(config_path: &Path, plugin_key: &str) -> Result
     (&file).flush()?;
 
     file.unlock()?;
+    Ok(())
+}
+
+/// ZCode plugin toggle: `plugins.enabledPlugins[<id>]`, written as an explicit
+/// `true` or `false` the way `zcode plugins enable` and `disable` write it.
+/// Enabling is refused while `plugins.enabled` is `false`: ZCode then loads no
+/// plugin at all, so this one would stay off whatever its own switch says.
+pub fn set_zcode_plugin_enabled(
+    config_path: &Path,
+    plugin_id: &str,
+    enabled: bool,
+) -> Result<(), HkError> {
+    locked_modify_json(config_path, |config| {
+        let plugins_off =
+            config.pointer("/plugins/enabled").and_then(|v| v.as_bool()) == Some(false);
+        if enabled && plugins_off {
+            return Err(HkError::Validation(
+                "Plugins are turned off in ZCode's config (`plugins.enabled` is false), \
+                 so no plugin can be enabled."
+                    .into(),
+            ));
+        }
+        json_object_at_or_insert(config, &["plugins", "enabledPlugins"])?
+            .insert(plugin_id.to_string(), serde_json::Value::Bool(enabled));
+        Ok(())
+    })
+}
+
+/// Uninstall a ZCode plugin the way `zcode plugins uninstall` does: drop its
+/// record from `installed_plugins.json`, delete the folder the record names
+/// and the plugin's data folder, then clear its switch, its options and its
+/// stored secrets. `storage_dir` is ZCode's plugin storage,
+/// `~/.zcode/cli/plugins`.
+pub fn remove_zcode_plugin(
+    storage_dir: &Path,
+    config_path: &Path,
+    plugin_id: &str,
+) -> Result<(), HkError> {
+    // ZCode replaces the registry through a backup and a transaction file,
+    // and may restore the backup when it finds them left behind.
+    let mid_write = [
+        ".installed_plugins.json.backup",
+        ".installed_plugins.json.transaction.json",
+    ];
+    if mid_write.iter().any(|file| storage_dir.join(file).exists()) {
+        return Err(HkError::Conflict(
+            "ZCode is updating its plugins. Try again in a moment.".into(),
+        ));
+    }
+    let not_installed =
+        || HkError::NotFound(format!("ZCode has no installed plugin '{plugin_id}'"));
+    let registry_path = storage_dir.join("installed_plugins.json");
+    if !registry_path.exists() {
+        return Err(not_installed());
+    }
+    let mut install_dir = None;
+    locked_modify_json(&registry_path, |registry| {
+        let records = registry
+            .get_mut("plugins")
+            .and_then(|v| v.as_array_mut())
+            .ok_or_else(not_installed)?;
+        let index = records
+            .iter()
+            .position(|record| record.get("id").and_then(|v| v.as_str()) == Some(plugin_id))
+            .ok_or_else(not_installed)?;
+        install_dir = records
+            .remove(index)
+            .get("installPath")
+            .and_then(|v| v.as_str())
+            .map(PathBuf::from);
+        Ok(())
+    })?;
+
+    if let Some(dir) = install_dir {
+        remove_dir_within(&dir, &storage_dir.join("cache"))?;
+    }
+    // ZCode names the data folder after the id, with every character outside
+    // this set replaced.
+    let data_dir_name: String = plugin_id
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || "_.@-".contains(c) {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    let data_dir = storage_dir.join("data");
+    remove_dir_within(&data_dir.join(data_dir_name), &data_dir)?;
+
+    if config_path.exists() {
+        locked_modify_json(config_path, |config| {
+            for key in ["enabledPlugins", "options"] {
+                if let Some(entries) = json_object_at_mut(config, &["plugins", key]) {
+                    entries.remove(plugin_id);
+                }
+            }
+            Ok(())
+        })?;
+    }
+    let secrets_path = storage_dir.with_file_name("plugin-secrets.json");
+    if secrets_path.exists() {
+        locked_modify_json(&secrets_path, |secrets| {
+            if let Some(user) = json_object_at_mut(secrets, &["user"]) {
+                user.remove(plugin_id);
+            }
+            // A workspace left with no secrets goes with them, as in ZCode.
+            if let Some(workspaces) = json_object_at_mut(secrets, &["workspaces"]) {
+                workspaces.retain(|_, workspace| {
+                    workspace.as_object_mut().is_none_or(|entries| {
+                        entries.remove(plugin_id).is_none() || !entries.is_empty()
+                    })
+                });
+            }
+            Ok(())
+        })?;
+    }
+    Ok(())
+}
+
+/// Delete `dir` when it is a folder inside `root`, with symlinks followed.
+/// Anything else is left where it is: a path a registry file names is not
+/// reason enough to delete a folder outside the agent's own storage.
+fn remove_dir_within(dir: &Path, root: &Path) -> Result<(), HkError> {
+    if let (Ok(dir), Ok(root)) = (dir.canonicalize(), root.canonicalize())
+        && dir != root
+        && dir.starts_with(&root)
+    {
+        std::fs::remove_dir_all(dir)?;
+    }
     Ok(())
 }
 
@@ -3105,8 +3350,9 @@ pub fn read_mcp_server_config(
         ),
         _ => {
             let config = read_or_create_json(config_path)?;
-            let key = json_top_key(format);
-            Ok(config.get(key).and_then(|v| v.get(server_name)).cloned())
+            Ok(json_object_at(&config, json_servers_path(format))
+                .and_then(|servers| servers.get(server_name))
+                .cloned())
         }
     }
 }
@@ -3163,15 +3409,14 @@ pub fn read_hook_config(
             .find(|entry| kiro_hook_matches(entry, event, matcher, command))
             .cloned());
     }
-    let hooks = config.get("hooks").and_then(|v| v.as_object());
-    let Some(hooks) = hooks else {
+    let Some(hooks) = json_object_at(&config, hook_events_path(format)) else {
         return Ok(None);
     };
     let Some(event_arr) = hooks.get(event).and_then(|v| v.as_array()) else {
         return Ok(None);
     };
     match format {
-        HookFormat::ClaudeLike => {
+        HookFormat::ClaudeLike | HookFormat::Zcode => {
             for group in event_arr {
                 let group_matcher = group.get("matcher").and_then(|v| v.as_str());
                 if group_matcher != matcher {
@@ -3181,7 +3426,7 @@ pub fn read_hook_config(
                 // stay in the file, and restoring them too would run them twice.
                 let mut snapshot = group.clone();
                 if let Some(handlers) = snapshot.get_mut("hooks").and_then(|v| v.as_array_mut()) {
-                    handlers.retain(|handler| handler_runs(handler, command));
+                    handlers.retain(|handler| handler_runs(format, handler, command));
                     if !handlers.is_empty() {
                         return Ok(Some(snapshot));
                     }
@@ -3409,6 +3654,7 @@ mod tests {
             McpFormat::DshCordis => Box::new(dsh::DshAdapter::with_home(home)),
             McpFormat::GrokToml => Box::new(grok::GrokAdapter::with_home(home)),
             McpFormat::OpenClawJson5 => Box::new(openclaw::OpenClawAdapter::with_home(home)),
+            McpFormat::Zcode => Box::new(zcode::ZcodeAdapter::with_home(home)),
         }
     }
 
@@ -4240,7 +4486,7 @@ mod tests {
 
     #[test]
     fn test_opencode_remove_restore_and_read_uses_mcp_key() {
-        // Exercise the three json_top_key code paths (remove/restore/read) for
+        // Exercise the three generic-arm code paths (remove/restore/read) for
         // McpFormat::Opencode in one round-trip. Regression guard: an earlier
         // implementation routed Opencode through the wildcard arm and silently
         // operated on "mcpServers" instead of "mcp".
@@ -5765,6 +6011,119 @@ TOKEN = \"fresh\"
         let entries: Vec<(String, bool)> = serde_json::from_str(&result).unwrap();
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].0, "file:///plugin-b");
+    }
+
+    #[test]
+    fn zcode_servers_are_written_under_mcp_servers_and_read_back() {
+        let dir = TempDir::new().unwrap();
+        let config = dir.path().join("config.json");
+        std::fs::write(&config, r#"{"ui":{"theme":"dark"}}"#).unwrap();
+        let adapter = test_adapter(McpFormat::Zcode);
+        let local = McpServerEntry {
+            name: "local".into(),
+            command: "npx".into(),
+            args: vec!["-y".into(), "pkg".into()],
+            ..Default::default()
+        };
+
+        deploy_mcp_server(&config, &local, adapter.as_ref()).unwrap();
+        deploy_mcp_server(&config, &remote_entry(McpTransport::Sse), adapter.as_ref()).unwrap();
+        let written: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&config).unwrap()).unwrap();
+        assert_eq!(written["ui"]["theme"], "dark");
+        assert_eq!(written["mcp"]["servers"]["linear"]["type"], "sse");
+        let read = adapter.read_mcp_servers_from(&config);
+        let server = |name: &str| read.iter().find(|s| s.name == name).unwrap();
+        assert_eq!(server("local").args, ["-y", "pkg"]);
+        assert_eq!(server("linear").transport, McpTransport::Sse);
+        assert_eq!(server("linear").headers["Authorization"], "Bearer tok");
+
+        remove_mcp_server(&config, "local", McpFormat::Zcode).unwrap();
+        let names: Vec<String> = adapter
+            .read_mcp_servers_from(&config)
+            .into_iter()
+            .map(|s| s.name)
+            .collect();
+        assert_eq!(names, ["linear"]);
+    }
+
+    #[test]
+    fn switching_a_zcode_server_on_clears_the_other_spelling_of_its_flag() {
+        let dir = TempDir::new().unwrap();
+        let config = dir.path().join("config.json");
+        std::fs::write(
+            &config,
+            r#"{"mcp":{"servers":{"old":{"command":"npx","enable":false,"enabled":true}}}}"#,
+        )
+        .unwrap();
+
+        set_mcp_server_enabled_flag(&config, McpFormat::Zcode, "old", true).unwrap();
+
+        let written: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&config).unwrap()).unwrap();
+        assert_eq!(
+            written["mcp"]["servers"]["old"],
+            serde_json::json!({ "command": "npx" })
+        );
+    }
+
+    #[test]
+    fn installing_a_zcode_hook_turns_hooks_on_and_leaves_the_idle_ones_off() {
+        let dir = TempDir::new().unwrap();
+        let config = dir.path().join("config.json");
+        std::fs::write(
+            &config,
+            serde_json::json!({ "hooks": { "events": { "Stop": [ { "hooks": [
+                { "type": "command", "command": "./idle.sh" }
+            ] } ] } } })
+            .to_string(),
+        )
+        .unwrap();
+        let read = || -> serde_json::Value {
+            serde_json::from_str(&std::fs::read_to_string(&config).unwrap()).unwrap()
+        };
+        let entry = HookEntry {
+            event: "PreToolUse".into(),
+            // Claude's "every tool", which ZCode's docs say not to write.
+            matcher: Some(String::new()),
+            command: "./check.sh".into(),
+            kind: HookKind::Command,
+            enabled: true,
+        };
+
+        deploy_hook(&config, &entry, HookFormat::Zcode).unwrap();
+        deploy_hook(&config, &entry, HookFormat::Zcode).unwrap();
+        assert_eq!(
+            read()["hooks"],
+            serde_json::json!({
+                "enabled": true,
+                "events": {
+                    "Stop": [ { "hooks": [
+                        { "type": "command", "command": "./idle.sh", "enabled": false }
+                    ] } ],
+                    "PreToolUse": [ { "hooks": [
+                        { "type": "command", "command": "./check.sh" }
+                    ] } ],
+                },
+            })
+        );
+
+        // Installing the hook that sits in the file switched off switches
+        // it on, and adds no second copy.
+        let idle = HookEntry {
+            event: "Stop".into(),
+            matcher: None,
+            command: "./idle.sh".into(),
+            ..entry
+        };
+        deploy_hook(&config, &idle, HookFormat::Zcode).unwrap();
+        assert_eq!(
+            read()["hooks"]["events"]["Stop"],
+            serde_json::json!([ { "hooks": [ { "type": "command", "command": "./idle.sh" } ] } ])
+        );
+
+        remove_hook(&config, "PreToolUse", None, "./check.sh", HookFormat::Zcode).unwrap();
+        assert!(read()["hooks"]["events"].get("PreToolUse").is_none());
     }
 }
 

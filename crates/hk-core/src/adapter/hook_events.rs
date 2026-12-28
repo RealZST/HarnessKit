@@ -20,6 +20,7 @@
 //! - Windsurf:    https://docs.windsurf.com/windsurf/cascade/hooks
 //! - Antigravity: no hook support — use rules instead: https://antigravity.google/docs/rules-workflows
 //! - Kiro IDE:    https://kiro.dev/docs/hooks/
+//! - ZCode:       https://zcode.z.ai/en/docs/hooks
 
 // Canonical event names (Claude's convention) used as the internal lingua franca.
 const CANONICAL_EVENTS: &[&str] = &[
@@ -578,6 +579,24 @@ pub fn to_grok(event: &str) -> Option<String> {
         .or_else(|| translate(event, KIRO_EVENTS, GROK_EVENTS))
 }
 
+/// The events ZCode runs, under Claude's names. Its config schema rejects any
+/// other key under `hooks.events`, and with it the whole file.
+const ZCODE_EVENTS: &[&str] = &[
+    "SessionStart",
+    "UserPromptSubmit",
+    "PreToolUse",
+    "PermissionRequest",
+    "PostToolUse",
+    "PostToolUseFailure",
+    "Stop",
+];
+
+/// Translate an event name to ZCode convention: Claude's name, for the events
+/// ZCode has.
+pub fn to_zcode(event: &str) -> Option<String> {
+    to_claude(event).filter(|name| ZCODE_EVENTS.contains(&name.as_str()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -747,5 +766,13 @@ mod tests {
         assert_eq!(to_grok("StopFailure"), Some("StopFailure".into()));
         assert_eq!(to_claude("PermissionDenied"), None);
         assert_eq!(to_grok("pre_run_command"), None);
+    }
+
+    #[test]
+    fn zcode_takes_its_own_events_and_refuses_the_rest() {
+        assert_eq!(to_zcode("PreToolUse"), Some("PreToolUse".into()));
+        assert_eq!(to_zcode("preToolUse"), Some("PreToolUse".into())); // Cursor
+        assert_eq!(to_zcode("SessionEnd"), None);
+        assert_eq!(to_zcode("SubagentStop"), None);
     }
 }

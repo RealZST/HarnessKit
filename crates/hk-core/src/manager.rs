@@ -258,11 +258,16 @@ fn toggle_mcp(
                     &ext.name,
                     enabled,
                 )?;
-            } else if a.name() == "pi" {
+            } else if matches!(a.name(), "pi" | "zcode") {
                 // Native per-entry flag with no overriding name lists, so the
                 // in-place flip is the whole operation (mirrors `pi mcp` /
-                // `/mcp`).
-                deployer::set_mcp_server_enabled_flag(&config_path, &ext.name, enabled)?;
+                // `/mcp`, and the switch on ZCode's MCP settings page).
+                deployer::set_mcp_server_enabled_flag(
+                    &config_path,
+                    a.mcp_format(),
+                    &ext.name,
+                    enabled,
+                )?;
             } else if a.name() == "dsh" {
                 // Official mechanism: id-targeted `disabled` override in the
                 // home-level cordis.patch.yml (HK-managed block). Hot-reloaded
@@ -442,6 +447,23 @@ fn toggle_hook(
             )?;
             // Clear any stale snapshot so the store upsert CASE trusts the
             // scanner's on-disk enabled state (disabled_config IS NULL).
+            store.set_disabled_config(&ext.id, None)?;
+            continue;
+        }
+        // ZCode hooks carry the same kind of flag ("Set enabled: false on a
+        // hook to skip it at runtime" — https://zcode.z.ai/en/docs/hooks),
+        // flipped in place the same way.
+        if a.hook_format() == adapter::HookFormat::Zcode {
+            let (config_path, hook) = hooks_on_disk(ext, a.as_ref(), &config_paths)
+                .next()
+                .ok_or_else(not_found)?;
+            deployer::set_zcode_hook_enabled(
+                &config_path,
+                &hook.event,
+                hook.matcher.as_deref(),
+                &hook.command,
+                enabled,
+            )?;
             store.set_disabled_config(&ext.id, None)?;
             continue;
         }
@@ -740,6 +762,14 @@ fn toggle_plugin(
             // State lives in the patch file and is read back on rescan — no
             // DB snapshot; clear any legacy disabled_config.
             store.set_disabled_config(&ext.id, None)?;
+        } else if a.name() == "zcode" {
+            // ZCode's own switch. The manifest rename below would hide the
+            // plugin from ZCode while its registry still names it.
+            deployer::set_zcode_plugin_enabled(
+                &a.plugin_config_path(),
+                &plugin_key_from_ext(ext),
+                enabled,
+            )?;
         } else {
             // Generic: manifest rename for Cursor, Copilot CLI, etc.
             toggle_plugin_manifest(ext, enabled, store, a.as_ref(), None)?;
@@ -3566,6 +3596,80 @@ mod tests {
         let p3 = store.get_extension(&project_id).unwrap().unwrap();
         assert!(g3.enabled);
         assert!(!p3.enabled);
+    }
+
+    #[test]
+    fn zcode_servers_and_hooks_are_switched_off_and_on_in_place() {
+        let dir = TempDir::new().unwrap();
+        let home = dir.path();
+        let config_file = home.join(".zcode/cli/config.json");
+        std::fs::create_dir_all(config_file.parent().unwrap()).unwrap();
+        let original = serde_json::json!({
+            "mcp": { "servers": { "github": {
+                "command": "npx", "env": { "TOKEN": "secret123" }, "timeoutMs": 5000
+            } } },
+            "hooks": { "enabled": true, "events": { "PreToolUse": [ {
+                "matcher": "Write",
+                "hooks": [
+                    { "type": "process", "command": "node", "args": ["check.mjs"], "timeoutMs": 3000 },
+                    { "type": "command", "command": "./audit.sh" },
+                ],
+            } ] } },
+        });
+        std::fs::write(&config_file, original.to_string()).unwrap();
+        let read = || -> serde_json::Value {
+            serde_json::from_str(&std::fs::read_to_string(&config_file).unwrap()).unwrap()
+        };
+
+        let store = crate::store::Store::open(&dir.path().join("test.db")).unwrap();
+        let adapters: Vec<Box<dyn adapter::AgentAdapter>> = vec![Box::new(
+            adapter::zcode::ZcodeAdapter::with_home(home.to_path_buf()),
+        )];
+        let scan = || {
+            let mut found = scanner::scan_mcp_servers(&*adapters[0]);
+            found.extend(scanner::scan_hooks(&*adapters[0]));
+            found
+        };
+        let scanned = scan();
+        store.sync_extensions(&scanned).unwrap();
+        let id_of = |name: &str| scanned.iter().find(|e| e.name == name).unwrap().id.clone();
+        let ids = [id_of("github"), id_of("PreToolUse:Write:node check.mjs")];
+
+        for id in &ids {
+            toggle_extension_with_adapters(&store, &adapters, id, false).unwrap();
+            assert!(store.get_disabled_config(id).unwrap().is_none());
+        }
+        let config = read();
+        assert_eq!(
+            config["mcp"]["servers"]["github"],
+            serde_json::json!({
+                "command": "npx", "env": { "TOKEN": "secret123" }, "timeoutMs": 5000,
+                "enabled": false,
+            })
+        );
+        let handlers = &config["hooks"]["events"]["PreToolUse"][0]["hooks"];
+        assert_eq!(
+            handlers[0],
+            serde_json::json!({
+                "type": "process", "command": "node", "args": ["check.mjs"], "timeoutMs": 3000,
+                "enabled": false,
+            })
+        );
+        assert!(
+            handlers[1].get("enabled").is_none(),
+            "the other hook is untouched"
+        );
+        assert!(scan().iter().all(|e| e.enabled != ids.contains(&e.id)));
+
+        for id in &ids {
+            toggle_extension_with_adapters(&store, &adapters, id, true).unwrap();
+        }
+        assert!(scan().iter().all(|e| e.enabled));
+        assert_eq!(
+            read(),
+            original,
+            "off and on again leaves the file as it was"
+        );
     }
 }
 

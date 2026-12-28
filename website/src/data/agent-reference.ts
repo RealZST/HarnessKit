@@ -518,6 +518,25 @@ export const AGENT_REFERENCE: readonly AgentReference[] = [
       "HarnessKit does not read `~/.rovodev/`, the folder of the older Rovo Dev CLI.",
     ],
   },
+  {
+    id: "zcode",
+    homeDir: "~/.zcode/",
+    skillDirs: {
+      global: ["~/.zcode/skills/", "~/.agents/skills/"],
+      project: ["<project>/.zcode/skills/", "<project>/.agents/skills/"],
+    },
+    readsSharedAgentsSkills: true,
+    mcp: { file: "~/.zcode/cli/config.json", format: "JSON", key: "mcp.servers" },
+    rulesFiles: ["~/.zcode/AGENTS.md", "<project>/AGENTS.md"],
+    hooks: { file: "~/.zcode/cli/config.json", nativeFormat: "ZCode JSON", eventNames: "Claude Code" },
+    nativeDisable: { mcp: "Sets `enabled: false` on the server.", hook: "Sets `enabled: false` on the hook." },
+    notes: [
+      "HarnessKit lists the plugins you install in ZCode, not the ones built into it.",
+      "HarnessKit does not read the MCP servers and hooks in a project's `.zcode/config.json` yet.",
+      "ZCode reads `~/.agents/mcp.json` only while its own config holds no MCP server. HarnessKit does not list the servers in that file, and once it installs a server to ZCode, ZCode stops reading it.",
+      "ZCode runs the hooks in its config file only while `hooks.enabled` is `true`. When HarnessKit installs or enables a hook and that switch is off, it turns the switch on and sets `enabled: false` on the hooks already in the file, so they stay off.",
+    ],
+  },
 ];
 
 /** The record for one agent id. Throws on an unknown id so a typo in a page fails the build. */

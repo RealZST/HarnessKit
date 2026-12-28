@@ -280,6 +280,7 @@ const FLOAT_DELAYS: Record<OnboardingAgent, number> = {
   penguin: 2.5,
   pi: 2.3,
   rovo: 2.7,
+  zcode: 1.5,
 };
 const SCATTER_POSITIONS: Record<
   OnboardingAgent,
@@ -303,6 +304,7 @@ const SCATTER_POSITIONS: Record<
   penguin: { x: -130, y: 145, r: 16 },
   pi: { x: -80, y: 160, r: -18 },
   rovo: { x: 155, y: -110, r: 12 },
+  zcode: { x: 120, y: 160, r: 20 },
 };
 
 const MASCOT_SIZE = 44;

@@ -55,6 +55,7 @@ const AGENT_FILTER_COLORS: Record<string, string> = {
   penguin: "bg-agent-penguin/10 text-agent-penguin border-agent-penguin/30",
   pi: "bg-agent-pi/10 text-agent-pi border-agent-pi/30",
   rovo: "bg-agent-rovo/10 text-agent-rovo border-agent-rovo/30",
+  zcode: "bg-agent-zcode/10 text-agent-zcode border-agent-zcode/30",
 };
 
 export function ExtensionFilters() {

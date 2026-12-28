@@ -53,6 +53,7 @@ sidebar:
 | PenguinHarness | `penguin` |
 | Pi | `pi` |
 | Rovo CLI | `rovo` |
+| ZCode | `zcode` |
 
 有些 agent 的提示很少，甚至一条都没有，最需要补充。如需了解各 agent 目前的提示数量，统计 [`tips.json`](https://github.com/RealZST/harnesskit-resources/blob/main/tips/tips.json) 中每个 `agent` 的条目即可。
 

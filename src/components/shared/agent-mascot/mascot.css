@@ -2635,6 +2635,60 @@
   }
 }
 
+/* === ZCode === */
+/* The Z is three strokes, and the last one sits where a terminal's cursor
+   would. Nothing moves at rest. */
+.mascot-zcode .zcode-tile {
+  fill: var(--mascot-icon-color);
+}
+.mascot-zcode .zcode-mark {
+  fill: var(--mascot-bg-color);
+}
+
+/* Hover: the bottom stroke blinks like a cursor. It goes dark first, so the
+   pointer gets an answer at once. */
+.mascot-zcode.is-animated .zcode-bottom {
+  animation: zcode-blink 1s steps(1, end) infinite;
+}
+@keyframes zcode-blink {
+  0% {
+    opacity: 0;
+  }
+  50%,
+  100% {
+    opacity: 1;
+  }
+}
+
+/* Click: the Z is typed again, a stroke at a time in the order it is
+   written. `both` keeps each stroke hidden until its turn. Declared after
+   the hover rule, so a click on a hovered card wins the bottom stroke and
+   hands it back to the blink when it ends. */
+.mascot-zcode.is-clicked .zcode-top {
+  animation: zcode-stroke-across 0.16s cubic-bezier(0.2, 0.8, 0.3, 1) 0.12s
+    both;
+}
+.mascot-zcode.is-clicked .zcode-slash {
+  animation: zcode-stroke-down 0.2s cubic-bezier(0.2, 0.8, 0.3, 1) 0.36s both;
+}
+.mascot-zcode.is-clicked .zcode-bottom {
+  animation: zcode-stroke-across 0.16s cubic-bezier(0.2, 0.8, 0.3, 1) 0.64s
+    both;
+}
+@keyframes zcode-stroke-across {
+  from {
+    opacity: 0;
+    transform: translateX(-70px);
+  }
+}
+/* Down the slash's own slope. */
+@keyframes zcode-stroke-down {
+  from {
+    opacity: 0;
+    transform: translate(62px, -88px);
+  }
+}
+
 /* === Reduced Motion === */
 @media (prefers-reduced-motion: reduce) {
   /* The bare `.is-animated` selectors below are not redundant with the `*`
@@ -2665,6 +2719,7 @@
   /* rovo's half turn also runs on the way back, after `.is-animated` has
      gone, so its layer is named without the class */
   .mascot-rovo .rovo-turn,
+  .mascot-zcode.is-animated *,
   .mascot-fallback.is-animated *,
   .mascot-claude.is-clicked,
   .mascot-claude.is-clicked *,
@@ -2695,6 +2750,7 @@
   .mascot-penguin.is-clicked *,
   .mascot-pi.is-clicked *,
   .mascot-rovo.is-clicked *,
+  .mascot-zcode.is-clicked *,
   .mascot-fallback.is-clicked * {
     /* `!important` because the per-part rules above (e.g.
        `.mascot-pi.is-clicked .pi-depth`) are more specific than these

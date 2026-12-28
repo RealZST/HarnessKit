@@ -18,6 +18,7 @@ import { PenguinMascot } from "./penguin-mascot";
 import { PiMascot } from "./pi-mascot";
 import { QoderCnMascot, QoderMascot } from "./qoder-mascot";
 import { RovoMascot } from "./rovo-mascot";
+import { ZcodeMascot } from "./zcode-mascot";
 
 interface AgentMascotProps {
   name: string;
@@ -115,6 +116,7 @@ const MASCOT_MAP: Record<
   },
   pi: { component: PiMascot, className: "mascot-pi", scale: 0.9 },
   rovo: { component: RovoMascot, className: "mascot-rovo", scale: 0.88 },
+  zcode: { component: ZcodeMascot, className: "mascot-zcode", scale: 1 },
 };
 
 export function AgentMascot({

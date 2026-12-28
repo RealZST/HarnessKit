@@ -9,19 +9,9 @@ use std::path::{Path, PathBuf};
 /// the agent's `McpFormat`. Missing or unparsable files do not add conflicts.
 fn mcp_entry_exists(config_path: &Path, name: &str, format: McpFormat) -> bool {
     match format {
-        McpFormat::McpServers | McpFormat::Servers => {
-            let key = if matches!(format, McpFormat::McpServers) {
-                "mcpServers"
-            } else {
-                "servers"
-            };
-            let Ok(bytes) = std::fs::read(config_path) else {
-                return false;
-            };
-            let Ok(v) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
-                return false;
-            };
-            v.get(key).and_then(|m| m.get(name)).is_some()
+        McpFormat::McpServers | McpFormat::Servers | McpFormat::Zcode => {
+            crate::deployer::read_mcp_server_config(config_path, name, format)
+                .is_ok_and(|entry| entry.is_some())
         }
         McpFormat::Toml | McpFormat::GrokToml => {
             let Ok(s) = std::fs::read_to_string(config_path) else {

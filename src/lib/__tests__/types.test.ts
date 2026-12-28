@@ -258,9 +258,9 @@ describe("sortAgentNames", () => {
 });
 
 describe("AGENT_ORDER", () => {
-  it("lists 19 agents with rovo last", () => {
-    expect(AGENT_ORDER).toHaveLength(19);
-    expect(AGENT_ORDER[AGENT_ORDER.length - 1]).toBe("rovo");
+  it("lists 20 agents with zcode last", () => {
+    expect(AGENT_ORDER).toHaveLength(20);
+    expect(AGENT_ORDER[AGENT_ORDER.length - 1]).toBe("zcode");
   });
 });
 

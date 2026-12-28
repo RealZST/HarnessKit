@@ -21,6 +21,7 @@ export const MASCOT_INK_OFFSET: Readonly<Record<string, number>> = {
   penguin: -0.107,
   pi: -0.093,
   rovo: -0.114,
+  zcode: -0.1,
 };
 
 /** The CSS `translate` that puts a `size`px mascot's drawing on the middle of its square, for one on a line of text. */
