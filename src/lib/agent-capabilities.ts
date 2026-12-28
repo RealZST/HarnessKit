@@ -23,11 +23,13 @@ export function canReceiveMcpTransport(
  *
  *  Mirrors `AgentAdapter::plugin_removal` returning `Shipped`: the backend
  *  refuses these, and the same list arrives as
- *  `capabilities.vendor_baseline_packs`, so the greyed-out button and the
- *  refusal can never disagree. dsh is the only agent with a non-empty list
- *  today — its in-box bundles (`@deepseek-ai/dsh-base`, …) contribute most of
- *  its plugin rows, while a plugin the user installed carries the pack of the
- *  third-party bundle that brought it and stays deletable.
+ *  `capabilities.vendor_baseline_packs`, so the greyed-out button follows
+ *  the refusal. Two agents have a non-empty list today. dsh's
+ *  in-box bundles (`@deepseek-ai/dsh-base`, …) contribute most of its plugin
+ *  rows, while a plugin the user installed carries the pack of the
+ *  third-party bundle that brought it and stays deletable. Codex's name
+ *  where its built-in plugins come from (`openai-bundled`, …), and a plugin
+ *  the user picked from Codex's account marketplace carries no pack at all.
  *
  *  Keyed on the pack alone — never on the kind, and never on which agent owns
  *  the row. `getCachedFiltered` tests the same flat set of shipped packs, so
@@ -36,9 +38,17 @@ export function canReceiveMcpTransport(
  *  without a change here either. */
 export function isVendorBaseline(
   pack: string | null | undefined,
-  shippedPacks: Iterable<string>,
+  shippedPacks: ReadonlySet<string>,
 ): boolean {
-  return !!pack && new Set(shippedPacks).has(pack);
+  return !!pack && shippedPacks.has(pack);
+}
+
+/** That flat set: every pack that marks a plugin as built in, whichever agent
+ *  it belongs to. */
+export function shippedPacks(agents: readonly AgentInfo[]): Set<string> {
+  return new Set(
+    agents.flatMap((a) => a.capabilities?.vendor_baseline_packs ?? []),
+  );
 }
 
 /** Kinds the cross-agent deployer accepts (`install_to_agent` refuses the

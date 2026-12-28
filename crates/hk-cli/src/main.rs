@@ -330,6 +330,14 @@ fn enabled_agent_set(
         .collect()
 }
 
+/// The packs that mark a plugin as built in, whichever agent it belongs to.
+fn built_in_packs(adapters: &[Box<dyn adapter::AgentAdapter>]) -> HashSet<String> {
+    adapters
+        .iter()
+        .flat_map(|a| a.vendor_baseline_packs())
+        .collect()
+}
+
 #[derive(Serialize)]
 struct ListJsonOutput<'a> {
     schema_version: u8,
@@ -419,7 +427,7 @@ fn cmd_status(
     let mut clis = 0u32;
 
     let mut total = 0usize;
-    for group in build_groups(extensions, &agent_order) {
+    for group in build_groups(extensions, &agent_order, &built_in_packs(adapters)) {
         if !group.has_enabled_agent(&enabled_agents) {
             continue;
         }
@@ -488,7 +496,7 @@ fn cmd_list(
 ) -> Result<()> {
     let agent_order: Vec<&str> = adapters.iter().map(|a| a.name()).collect();
     let enabled_agents = enabled_agent_set(store, adapters);
-    let groups = build_groups(extensions, &agent_order);
+    let groups = build_groups(extensions, &agent_order, &built_in_packs(adapters));
     let mut rows = select_grouped_list_rows(&groups, kind, agent, pack, &enabled_agents);
     // Desktop default sort: name ascending, case-insensitive.
     rows.sort_by_key(|row| row.group.first().name.to_lowercase());
@@ -833,7 +841,7 @@ fn cmd_audit(
     // agents drop out.
     let agent_order: Vec<&str> = adapters.iter().map(|a| a.name()).collect();
     let enabled_agents = enabled_agent_set(store, adapters);
-    let groups = build_groups(&extensions, &agent_order);
+    let groups = build_groups(&extensions, &agent_order, &built_in_packs(adapters));
     let group_idx_by_id: std::collections::HashMap<&str, usize> = groups
         .iter()
         .enumerate()
@@ -1107,7 +1115,7 @@ mod cli_json_tests {
         let second = extension("second", "other");
         let extensions = vec![first, duplicate, second];
 
-        let groups = build_groups(&extensions, AGENT_ORDER);
+        let groups = build_groups(&extensions, AGENT_ORDER, &HashSet::new());
         let rows = select_grouped_list_rows(&groups, None, None, None, &all_enabled());
         let output = build_list_json_output(None, None, None, &rows);
         let value = as_value(&output);
@@ -1135,7 +1143,7 @@ mod cli_json_tests {
         second.agents = vec!["codex".into()];
         let extensions = vec![first, second];
 
-        let groups = build_groups(&extensions, AGENT_ORDER);
+        let groups = build_groups(&extensions, AGENT_ORDER, &HashSet::new());
         let rows = select_grouped_list_rows(&groups, None, Some("codex"), None, &all_enabled());
 
         assert_eq!(rows.len(), 1);
@@ -1149,7 +1157,7 @@ mod cli_json_tests {
         let second = extension("second", "other");
         let extensions = vec![on_disabled_agent, second];
 
-        let groups = build_groups(&extensions, AGENT_ORDER);
+        let groups = build_groups(&extensions, AGENT_ORDER, &HashSet::new());
         let codex_only: HashSet<String> = ["codex".to_string()].into();
         let rows = select_grouped_list_rows(&groups, None, None, None, &codex_only);
 
@@ -1160,7 +1168,7 @@ mod cli_json_tests {
     #[test]
     fn list_json_omits_instance_level_fields() {
         let extensions = vec![extension("first", "demo")];
-        let groups = build_groups(&extensions, AGENT_ORDER);
+        let groups = build_groups(&extensions, AGENT_ORDER, &HashSet::new());
         let rows = select_grouped_list_rows(&groups, None, None, None, &all_enabled());
         let output = build_list_json_output(None, None, None, &rows);
         let value = as_value(&output);

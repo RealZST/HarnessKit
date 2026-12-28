@@ -528,7 +528,9 @@ mod tests {
         std::fs::write(skills.join("alpha.md"), "loose").unwrap();
         let scanned = crate::scanner::scan_adapter(fx.adapters[0].as_ref());
         let store = fx.store.lock();
-        store.sync_extensions_for_agent("claude", &scanned).unwrap();
+        store
+            .sync_extensions_for_agent("claude", &scanned, &[])
+            .unwrap();
         let meta = InstallMeta {
             install_type: "git".into(),
             url: Some(fx.url()),

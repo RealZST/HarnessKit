@@ -139,16 +139,26 @@ export function resolveInstallTargetScope(
     : { type: "global" };
 }
 
-export function buildGroups(extensions: Extension[]): GroupedExtension[] {
+const NO_PACKS: ReadonlySet<string> = new Set();
+
+export function buildGroups(
+  extensions: Extension[],
+  /** Packs that mark a plugin as built in (`shippedPacks`). Every list that
+   *  shows plugins passes them, so the lists group alike. */
+  builtInPacks: ReadonlySet<string> = NO_PACKS,
+): GroupedExtension[] {
   // Pre-pass: index URL-keyed groups by (kind, logical name, scope) so a
   // sourceless instance (e.g. an agent-discovered copy that lacks pack
   // metadata) can attach to its marketplace-installed sibling instead of
   // forming a separate row. Only redirect when there is exactly one such
   // sibling — multiple distinct developers in the same scope means we can't
-  // tell which one a sourceless row belongs to.
+  // tell which one a sourceless row belongs to. A built-in plugin is no such
+  // sibling: it was installed from nowhere, so a row without a source that
+  // shares its name is a plugin of the user's own, and stays its own row.
   const urlSiblings = new Map<string, Set<string>>();
   for (const ext of extensions) {
     if (deriveExtensionUrl(ext) == null) continue;
+    if (ext.pack && builtInPacks.has(ext.pack)) continue;
     const sk = `${ext.kind}\0${logicalExtensionName(ext)}\0${scopeKey(ext.scope)}`;
     const keys = urlSiblings.get(sk) ?? new Set<string>();
     keys.add(extensionGroupKey(ext));
@@ -324,16 +334,22 @@ export function expandGroupKeys(
 // recomputes only when the extensions array reference changes.
 let _cachedGroups: GroupedExtension[] = [];
 let _cachedExtRef: Extension[] = [];
+let _cachedBuiltInPacks = "";
 
 // Memoization for filtered() — avoids re-filtering on every render call.
 let _cachedFiltered: GroupedExtension[] = [];
 let _cachedFilterKey = "";
 let _cachedFilterGroupsRef: GroupedExtension[] = [];
 
-export function getCachedGroups(extensions: Extension[]): GroupedExtension[] {
-  if (extensions !== _cachedExtRef) {
+export function getCachedGroups(
+  extensions: Extension[],
+  builtInPacks: ReadonlySet<string> = NO_PACKS,
+): GroupedExtension[] {
+  const packs = [...builtInPacks].join(",");
+  if (extensions !== _cachedExtRef || packs !== _cachedBuiltInPacks) {
     _cachedExtRef = extensions;
-    _cachedGroups = buildGroups(extensions);
+    _cachedBuiltInPacks = packs;
+    _cachedGroups = buildGroups(extensions, builtInPacks);
   }
   return _cachedGroups;
 }

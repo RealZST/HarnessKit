@@ -803,6 +803,25 @@ describe("groupKeyById", () => {
   });
 });
 
+describe("buildGroups with built-in plugins", () => {
+  it("keeps a plugin of the user's own apart from a built-in one of its name", () => {
+    const sourceless: Extension = {
+      ...baseExt,
+      kind: "plugin",
+      name: "browser",
+      source: { origin: "agent", url: null, version: null, commit_hash: null },
+      install_meta: null,
+      pack: null,
+    };
+    const builtIn = { ...sourceless, id: "a", pack: "openai-bundled" };
+    const own = { ...sourceless, id: "b", agents: ["claude"] };
+
+    const groups = buildGroups([builtIn, own], new Set(["openai-bundled"]));
+
+    expect(groups.map((g) => g.pack)).toEqual(["openai-bundled", null]);
+  });
+});
+
 describe("visibleAgents", () => {
   it("drops badges for switched-off agents", () => {
     const group = buildGroups([

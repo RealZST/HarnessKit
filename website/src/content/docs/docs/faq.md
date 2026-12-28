@@ -85,6 +85,7 @@ In `~/.harnesskit/` in your home folder:
 - `metadata.db.backup-vN` files are full copies of the database, made before each schema upgrade.
 - `kits/` holds the Kits you save.
 - `repos/` holds a copy of each Git repository you follow in the Marketplace.
+- `cache/` holds results HarnessKit keeps between scans, so that it need not work them out again.
 - `web-token` holds the access token for [web mode](/docs/getting-started/web/).
 
 Some preferences live in the app's browser storage, not in this folder: your language, theme and agent visibility, whether you have seen the welcome screens, and the cached Tip of the Day. The desktop app keeps its own, and in web mode each browser keeps its own.

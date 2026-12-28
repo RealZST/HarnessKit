@@ -251,6 +251,7 @@ impl Store {
             &scan.extensions,
             &scan.retired_ids,
             Some(&scan.scanned_agents),
+            &scan.built_in_packs,
         )
     }
     /// Sync a list of extensions without knowing which agents were visited,
@@ -258,7 +259,7 @@ impl Store {
     /// A full scan must go through `sync_scan` instead, or the rows of an
     /// agent that has gone away are never pruned. Only tests use this now.
     pub fn sync_extensions(&self, extensions: &[Extension]) -> Result<(), HkError> {
-        self.sync_rows(extensions, &[], None)
+        self.sync_rows(extensions, &[], None, &[])
     }
     /// Shared body of `sync_scan` and `sync_extensions`.
     /// Much faster than individual insert_extension calls (one fsync instead of N).
@@ -269,10 +270,12 @@ impl Store {
         extensions: &[Extension],
         retired_ids: &[String],
         scanned_agents: Option<&[String]>,
+        built_in_packs: &[String],
     ) -> Result<(), HkError> {
         // unchecked_transaction: safe because Store is behind a Mutex (single-writer guaranteed)
         let tx = self.conn.unchecked_transaction()?;
         let known_before = Self::stored_ids(&tx)?;
+        let built_in_packs = serde_json::to_string(built_in_packs)?;
 
         for ext in extensions {
             tx.execute(
@@ -299,6 +302,7 @@ impl Store {
                     ext.pack,
                     serde_json::to_string(&ext.scope)?,
                     ext.mcp_transport.map(|t| t.as_str()),
+                    built_in_packs,
                 ],
             )?;
             // Keep extension_agents join table in sync
@@ -370,14 +374,17 @@ impl Store {
     }
     /// Sync extensions for a specific agent only — upsert scanned extensions and remove stale ones.
     /// Only deletes stale extensions that belong to the specified agent.
+    /// `built_in_packs` are that agent's `vendor_baseline_packs`.
     pub fn sync_extensions_for_agent(
         &self,
         agent: &str,
         extensions: &[Extension],
+        built_in_packs: &[String],
     ) -> Result<(), HkError> {
         // unchecked_transaction: safe because Store is behind a Mutex (single-writer guaranteed)
         let tx = self.conn.unchecked_transaction()?;
         let known_before = Self::stored_ids(&tx)?;
+        let built_in_packs = serde_json::to_string(built_in_packs)?;
         for ext in extensions {
             tx.execute(
                 UPSERT_EXTENSION_SQL,
@@ -403,6 +410,7 @@ impl Store {
                     ext.pack,
                     serde_json::to_string(&ext.scope)?,
                     ext.mcp_transport.map(|t| t.as_str()),
+                    built_in_packs,
                 ],
             )?;
             // Keep extension_agents join table in sync
@@ -979,6 +987,44 @@ mod tests {
         assert_eq!(kept.install_meta, None);
     }
     #[test]
+    fn test_sync_scan_keeps_a_bound_source_and_lets_a_built_in_mark_follow_the_scan() {
+        let (store, _dir) = test_store();
+        let row = |id: &str, pack: Option<&str>| Extension {
+            id: id.into(),
+            pack: pack.map(str::to_string),
+            ..sample_extension()
+        };
+        let scan = |extensions| crate::scanner::ScanResult {
+            scanned_agents: sample_extension().agents,
+            extensions,
+            retired_ids: vec![],
+            built_in_packs: vec!["vendor-built-in".into()],
+        };
+        let stored = |id: &str| store.get_extension(id).unwrap().unwrap().pack;
+        store
+            .sync_scan(&scan(vec![
+                row("bound", Some("team/pack")),
+                row("bound-then-marked", Some("team/pack")),
+                row("marked", Some("vendor-built-in")),
+            ]))
+            .unwrap();
+
+        store
+            .sync_scan(&scan(vec![
+                row("bound", None),
+                row("bound-then-marked", Some("vendor-built-in")),
+                row("marked", None),
+            ]))
+            .unwrap();
+
+        assert_eq!(stored("bound").as_deref(), Some("team/pack"));
+        assert_eq!(
+            stored("bound-then-marked").as_deref(),
+            Some("vendor-built-in")
+        );
+        assert_eq!(stored("marked"), None);
+    }
+    #[test]
     fn test_sync_scan_drops_a_retired_row_that_would_otherwise_be_kept() {
         // A marketplace row whose file is still on disk, or a disabled row
         // with a snapshot, survives a scan that misses it. Neither keeps a
@@ -995,6 +1041,7 @@ mod tests {
             extensions: vec![],
             scanned_agents: old.agents.clone(),
             retired_ids,
+            built_in_packs: vec![],
         };
 
         store.sync_scan(&scan(vec![])).unwrap();
@@ -1016,7 +1063,7 @@ mod tests {
             .execute("UPDATE extensions SET scope_json = NULL", [])
             .unwrap();
 
-        store.sync_extensions_for_agent("claude", &[]).unwrap();
+        store.sync_extensions_for_agent("claude", &[], &[]).unwrap();
 
         assert!(store.get_extension(&legacy.id).unwrap().is_none());
     }
@@ -1043,6 +1090,7 @@ mod tests {
                 extensions: vec![project_row.clone()],
                 scanned_agents: project_row.agents.clone(),
                 retired_ids: vec![misplaced.id.clone()],
+                built_in_packs: vec![],
             })
             .unwrap();
 
@@ -1065,7 +1113,7 @@ mod tests {
         };
         store.insert_extension(&project_row).unwrap();
 
-        store.sync_extensions_for_agent("claude", &[]).unwrap();
+        store.sync_extensions_for_agent("claude", &[], &[]).unwrap();
 
         assert!(store.get_extension(&project_row.id).unwrap().is_some());
     }
@@ -1109,11 +1157,11 @@ mod tests {
 
         // Sync for claude agent
         store
-            .sync_extensions_for_agent("claude", &[ext1.clone()])
+            .sync_extensions_for_agent("claude", &[ext1.clone()], &[])
             .unwrap();
         // Sync for cursor agent separately
         store
-            .sync_extensions_for_agent("cursor", &[ext2.clone()])
+            .sync_extensions_for_agent("cursor", &[ext2.clone()], &[])
             .unwrap();
 
         let claude = store.list_extensions(None, Some("claude")).unwrap();
@@ -1125,7 +1173,7 @@ mod tests {
         assert_eq!(cursor[0].id, "agent-ext-2");
 
         // Remove ext1 from claude scan — it should be deleted
-        store.sync_extensions_for_agent("claude", &[]).unwrap();
+        store.sync_extensions_for_agent("claude", &[], &[]).unwrap();
         let claude = store.list_extensions(None, Some("claude")).unwrap();
         assert!(claude.is_empty());
 
@@ -1180,7 +1228,7 @@ mod tests {
             .set_disabled_config("agent-off", Some(r#"{"command":"x"}"#))
             .unwrap();
 
-        store.sync_extensions_for_agent("claude", &[]).unwrap();
+        store.sync_extensions_for_agent("claude", &[], &[]).unwrap();
 
         let ids: Vec<String> = store
             .list_extensions(None, Some("claude"))
