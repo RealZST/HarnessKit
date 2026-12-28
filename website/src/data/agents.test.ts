@@ -41,7 +41,7 @@ function readmeSupports(relativePath: string): Record<string, string[]> {
 describe("agents data", () => {
   it("lists exactly the App's agents in AGENT_ORDER order", () => {
     expect(AGENTS.map((a) => a.id)).toEqual(appAgentOrder());
-    expect(AGENTS).toHaveLength(19);
+    expect(AGENTS).toHaveLength(20);
     expect(AGENTS[AGENTS.length - 1].id).toBe("zcode");
   });
   it("every agent supports skills", () => {

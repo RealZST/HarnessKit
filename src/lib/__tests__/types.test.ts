@@ -258,8 +258,8 @@ describe("sortAgentNames", () => {
 });
 
 describe("AGENT_ORDER", () => {
-  it("lists 19 agents with zcode last", () => {
-    expect(AGENT_ORDER).toHaveLength(19);
+  it("lists 20 agents with zcode last", () => {
+    expect(AGENT_ORDER).toHaveLength(20);
     expect(AGENT_ORDER[AGENT_ORDER.length - 1]).toBe("zcode");
   });
 });
@@ -278,6 +278,7 @@ describe("agentDisplayName", () => {
     expect(agentDisplayName("qoder")).toBe("Qoder");
     expect(agentDisplayName("qoder-cn")).toBe("Qoder CN");
     expect(agentDisplayName("penguin")).toBe("Penguin");
+    expect(agentDisplayName("rovo")).toBe("Rovo CLI");
     expect(agentDisplayName("zcode")).toBe("ZCode");
   });
 

@@ -1,6 +1,7 @@
 pub mod antigravity;
 pub mod claude;
 pub mod codex;
+mod codex_remote;
 pub mod copilot;
 pub mod cursor;
 pub mod dsh;
@@ -16,6 +17,7 @@ pub mod opencode;
 pub mod penguin;
 pub mod pi;
 pub mod qoder;
+pub mod rovo;
 pub mod windsurf;
 pub mod zcode;
 
@@ -499,7 +501,8 @@ pub struct PluginEntry {
     /// dsh is the case that needs it: every row it reports comes from a bundle
     /// package (`@deepseek-ai/dsh-base`, `@deepseek-ai/dsh-web-app`) named in
     /// the profile manifest, and none of them is a git checkout, so the whole
-    /// vendor baseline would otherwise report no source at all. `None` for
+    /// vendor baseline would otherwise report no source at all. Codex sets it
+    /// for a plugin that comes with the app. `None` for
     /// adapters that have nothing to add, which leaves the git-URL derivation
     /// untouched.
     pub pack: Option<String>,
@@ -726,11 +729,13 @@ pub trait AgentAdapter: Send + Sync {
     fn plugin_removal(&self, _plugin: &PluginEntry) -> PluginRemoval {
         PluginRemoval::Files
     }
-    /// Packs whose plugins ship WITH the agent and therefore can never be
-    /// removed — the `PluginRemoval::Shipped` set, exposed through
-    /// `AgentCapabilities` so the UI disables delete on exactly the rows the
+    /// Packs that mark a plugin as one that came WITH the agent and therefore
+    /// can never be removed: `plugin_removal` answers `Shipped` for a plugin
+    /// carrying one, and an adapter gives one to those plugins only. Exposed
+    /// through `AgentCapabilities` so the UI disables delete on the rows the
     /// backend refuses. Empty for agents whose baseline is compiled in and so
-    /// never appears as an extension at all, which is every agent but dsh.
+    /// never appears as an extension at all, which is every agent but dsh and
+    /// Codex.
     fn vendor_baseline_packs(&self) -> Vec<String> {
         vec![]
     }
@@ -1121,6 +1126,7 @@ pub fn all_adapters() -> Vec<Box<dyn AgentAdapter>> {
         Box::new(openclaw::OpenClawAdapter::new()),
         Box::new(penguin::PenguinAdapter::new()),
         Box::new(pi::PiAdapter::new()),
+        Box::new(rovo::RovoAdapter::default()),
         Box::new(zcode::ZcodeAdapter::new()),
     ]
 }
@@ -1172,10 +1178,10 @@ mod tests {
                     assert!(caps.mcp_remote.http);
                     assert!(!caps.mcp_remote.sse);
                 }
-                "openclaw" | "penguin" => {
+                "openclaw" | "penguin" | "rovo" => {
                     // OpenClaw: remote MCP writes are a follow-up PR, so the
                     // schema reports Unsupported until a dedicated writer spells
-                    // {url, transport}. PenguinHarness: no MCP writer yet.
+                    // {url, transport}. PenguinHarness and Rovo CLI have no MCP writer.
                     // UI install-gating must match.
                     assert!(!caps.mcp_remote.http);
                     assert!(!caps.mcp_remote.sse);
@@ -1190,14 +1196,12 @@ mod tests {
 
     #[test]
     fn mcp_supported_capability_derivation() {
-        // penguin keeps MCP servers per agent inside system_config.yaml and
-        // the adapter does not write that file yet; every other adapter has
-        // a global MCP config HarnessKit writes.
+        // PenguinHarness and Rovo CLI do not expose writable MCP configs.
         for a in all_adapters() {
             let caps = crate::models::AgentCapabilities::from_adapter(a.as_ref());
             assert_eq!(
                 caps.mcp_supported,
-                a.name() != "penguin",
+                !matches!(a.name(), "penguin" | "rovo"),
                 "{} mcp_supported",
                 a.name()
             );
@@ -1205,9 +1209,9 @@ mod tests {
     }
 
     #[test]
-    fn test_all_adapters_returns_nineteen() {
+    fn test_all_adapters_returns_twenty() {
         let adapters = all_adapters();
-        assert_eq!(adapters.len(), 19);
+        assert_eq!(adapters.len(), 20);
         let names: Vec<&str> = adapters.iter().map(|a| a.name()).collect();
         assert_eq!(
             names,
@@ -1230,6 +1234,7 @@ mod tests {
                 "openclaw",
                 "penguin",
                 "pi",
+                "rovo",
                 "zcode",
             ]
         );
@@ -1254,7 +1259,7 @@ mod tests {
         // hurting cross-machine portability.
         for name in [
             "claude", "codex", "gemini", "cursor", "copilot", "opencode", "hermes", "kiro", "omp",
-            "dsh", "grok", "penguin", "pi",
+            "dsh", "grok", "penguin", "pi", "rovo",
         ] {
             assert!(
                 !by_name[name].needs_path_injection(),
@@ -1324,6 +1329,7 @@ mod tests {
             ("qoder", true, false, true, true, true), // project MCP merge pending
             ("qoder-cn", true, false, true, true, true), // project MCP merge pending
             ("openclaw", false, false, false, false, true), // global-only: gateway state dir; hooks are JS handlers
+            ("rovo", false, false, false, false, true),     // personal skills only
             ("penguin", false, false, false, false, true), // read-only discovery; no hook format, like dsh
             ("pi", true, true, false, false, true), // TS/JS extensions; MCP has native per-entry enabled; no shell hooks
             ("zcode", true, false, false, true, true), // nested mcp.servers; project MCP merge pending; hooks in config.json hooks.events (verified 2026-12-23)
@@ -1352,13 +1358,14 @@ mod tests {
                 caps.global_hook_install, global_hook,
                 "{name} global_hook_install"
             );
-            // Only dsh surfaces its own baseline as extensions; everyone
-            // else compiles theirs in, so nothing is greyed out or hidden.
-            // A new non-empty list here changes the Extensions list for that
-            // agent, which should be a deliberate edit, not a surprise.
+            // Only dsh and Codex surface their own baseline as extensions;
+            // everyone else compiles theirs in, so nothing is greyed out or
+            // hidden. A new non-empty list here changes the Extensions list
+            // for that agent, which should be a deliberate edit, not a
+            // surprise.
             assert_eq!(
                 caps.vendor_baseline_packs.is_empty(),
-                name != "dsh",
+                !matches!(name, "dsh" | "codex"),
                 "{name} vendor_baseline_packs"
             );
         }
@@ -1449,8 +1456,8 @@ mod tests {
         // skill concept, drop it from this assertion explicitly.
         let adapters = all_adapters();
         for a in &adapters {
-            if matches!(a.name(), "hermes" | "openclaw" | "penguin") {
-                continue; // global-only: no project skill dir (hermes-agent#4667; OpenClaw discovers skills from configured workspaces, never the cwd — docs.openclaw.ai/tools/skills; PenguinHarness stores agent state below its data root)
+            if matches!(a.name(), "hermes" | "openclaw" | "penguin" | "rovo") {
+                continue; // global-only: no project skill dir (hermes-agent#4667; OpenClaw discovers skills from configured workspaces, never the cwd — docs.openclaw.ai/tools/skills; PenguinHarness stores agent state below its data root; Rovo CLI is limited to verified personal skills)
             }
             assert!(
                 !a.project_skill_dirs().is_empty(),
@@ -1487,8 +1494,8 @@ mod tests {
         .into_iter()
         .collect();
         for a in &adapters {
-            if matches!(a.name(), "hermes" | "openclaw" | "penguin") {
-                continue; // global-only: no project skill dir (hermes-agent#4667; OpenClaw discovers skills from configured workspaces, never the cwd — docs.openclaw.ai/tools/skills; PenguinHarness stores agent state below its data root)
+            if matches!(a.name(), "hermes" | "openclaw" | "penguin" | "rovo") {
+                continue; // global-only: no project skill dir (hermes-agent#4667; OpenClaw discovers skills from configured workspaces, never the cwd — docs.openclaw.ai/tools/skills; PenguinHarness stores agent state below its data root; Rovo CLI is limited to verified personal skills)
             }
             let actual = a.project_skill_dirs().into_iter().next().unwrap();
             let want = expected.get(a.name()).expect("adapter not in expected map");

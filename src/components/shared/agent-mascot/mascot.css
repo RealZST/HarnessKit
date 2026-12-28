@@ -2605,6 +2605,36 @@
   }
 }
 
+/* === Rovo CLI === */
+/* The outline stays put and the four colours turn under it, as on Atlassian's
+   own Rovo button (the floating-button demo on atlassian.design/rovo-ui/motion).
+   Hover and click sit on separate layers, so the pointer can leave in the
+   middle of a click without a jump. */
+.mascot-rovo .rovo-turn,
+.mascot-rovo .rovo-laps {
+  transform-box: view-box;
+  transform-origin: 12.07px 12px;
+}
+
+/* Hover: half a turn, which exchanges blue with purple and saffron with lime.
+   Most of it happens in the first frames, then it settles. */
+.mascot-rovo .rovo-turn {
+  transition: transform 0.38s cubic-bezier(0, 0.4, 0, 1);
+}
+.mascot-rovo.is-animated .rovo-turn {
+  transform: rotate(180deg);
+}
+
+/* Click: two laps, ending where they began. */
+.mascot-rovo.is-clicked .rovo-laps {
+  animation: rovo-laps 1.5s cubic-bezier(0.4, 0, 0.2, 1);
+}
+@keyframes rovo-laps {
+  to {
+    transform: rotate(720deg);
+  }
+}
+
 /* === ZCode ===
    Official ZCode app icon (black rounded tile + white geometric Z), used as
    an image so the mark is pixel-identical to the brand asset.
@@ -2714,6 +2744,9 @@
   .mascot-openclaw.is-animated *,
   .mascot-penguin.is-animated *,
   .mascot-pi.is-animated *,
+  /* rovo's half turn also runs on the way back, after `.is-animated` has
+     gone, so its layer is named without the class */
+  .mascot-rovo .rovo-turn,
   .mascot-zcode .zcode-icon::after,
   .mascot-zcode.is-animated,
   .mascot-zcode.is-animated *,
@@ -2746,6 +2779,7 @@
   .mascot-openclaw.is-clicked *,
   .mascot-penguin.is-clicked *,
   .mascot-pi.is-clicked *,
+  .mascot-rovo.is-clicked *,
   .mascot-zcode.is-clicked *,
   .mascot-fallback.is-clicked * {
     /* `!important` because the per-part rules above (e.g.

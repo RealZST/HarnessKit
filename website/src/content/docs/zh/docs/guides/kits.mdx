@@ -41,8 +41,8 @@ CLI、hook 和 plugin 不能放入工具集。
 HarnessKit 将每个 skill 写入 agent 的项目 skill 目录，将每个 MCP server 写入其项目 MCP 配置。规则和记忆文件只写入其原属的 agent。从 Git 或市场安装的 skill 会保留来源，因此它在**扩展**中的那一行会显示其来源。
 
 :::caution[工具集无法安装到的 agent]
-- 在 HarnessKit 中，Hermes、OpenClaw 和 PenguinHarness 没有项目 skill 目录，因此无法安装包含 skill 的工具集。
-- Antigravity、DeepSeek Harness、Devin Desktop、Hermes、OpenClaw、PenguinHarness、Qoder 和 Qoder CN 没有项目级 MCP 配置，因此无法安装包含 MCP server 的工具集。
+- 在 HarnessKit 中，Hermes、OpenClaw、PenguinHarness 和 Rovo CLI 没有项目 skill 目录，因此无法安装包含 skill 的工具集。
+- Antigravity、DeepSeek Harness、Devin Desktop、Hermes、OpenClaw、PenguinHarness、Qoder、Qoder CN 和 Rovo CLI 没有项目级 MCP 配置，因此无法安装包含 MCP server 的工具集。
 - 只要选择了其中任一 agent，整次添加都会中止，错误信息会注明对应的 agent，所有 agent 均不会写入任何内容。
 :::
 

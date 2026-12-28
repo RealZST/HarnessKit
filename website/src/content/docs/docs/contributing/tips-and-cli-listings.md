@@ -52,6 +52,7 @@ Tip of the Day and the Marketplace's CLI tab read their content from the public 
 | OpenClaw | `openclaw` |
 | PenguinHarness | `penguin` |
 | Pi | `pi` |
+| Rovo CLI | `rovo` |
 
 Some agents have few tips or none, and those need contributions most. Count the entries for each `agent` in [`tips.json`](https://github.com/RealZST/harnesskit-resources/blob/main/tips/tips.json) to see where things stand.
 

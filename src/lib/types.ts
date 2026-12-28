@@ -312,10 +312,11 @@ export interface AgentCapabilities {
   /** Which remote MCP transports the agent's config can express. Absent
    *  on responses from pre-transport backends — treat as stdio-only. */
   mcp_remote?: RemoteTransportFlags;
-  /** Packs whose plugins ship WITH the agent. `delete_extension` refuses
-   *  these, so delete is greyed out on exactly the same rows instead of
-   *  letting the user hit the error. Empty (or absent, on older backends)
-   *  for agents whose baseline never surfaces as an extension. */
+  /** Packs that mark a plugin as one that came WITH the agent.
+   *  `delete_extension` refuses a plugin carrying one, so delete is greyed
+   *  out on the same rows instead of letting the user hit the error. Empty
+   *  (or absent, on older backends) for agents whose baseline never surfaces
+   *  as an extension. */
   vendor_baseline_packs?: string[];
 }
 
@@ -410,6 +411,7 @@ export const AGENT_ORDER = [
   "openclaw",
   "penguin",
   "pi",
+  "rovo",
   "zcode",
 ] as const;
 
@@ -444,6 +446,7 @@ const AGENT_DISPLAY_NAMES: Record<string, string> = {
   openclaw: "OpenClaw",
   penguin: "Penguin",
   pi: "Pi",
+  rovo: "Rovo CLI",
   zcode: "ZCode",
 };
 

@@ -504,6 +504,21 @@ export const AGENT_REFERENCE: readonly AgentReference[] = [
     ],
   },
   {
+    id: "rovo",
+    homeDir: "~/.rovo/",
+    skillDirs: { global: ["~/.rovo/skills/", "~/.agents/skills/"], project: [] },
+    readsSharedAgentsSkills: true,
+    mcp: null,
+    rulesFiles: ["~/.rovo/AGENTS.md"],
+    hooks: null,
+    nativeDisable: {},
+    notes: [
+      "HarnessKit does not read Rovo CLI MCP servers or hooks yet.",
+      "Rovo CLI has no project scope in HarnessKit.",
+      "HarnessKit does not read `~/.rovodev/`, the folder of the older Rovo Dev CLI.",
+    ],
+  },
+  {
     id: "zcode",
     homeDir: "~/.zcode/",
     skillDirs: { global: ["~/.agents/skills/"], project: ["<project>/.agents/skills/"] },

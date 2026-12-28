@@ -16,7 +16,7 @@ import { PermissionTags } from "@/components/shared/permission-tags";
 import { ProjectTag } from "@/components/shared/project-tag";
 import { TrustBadge } from "@/components/shared/trust-badge";
 import { useScope } from "@/hooks/use-scope";
-import type { ExtensionKind, GroupedExtension } from "@/lib/types";
+import type { GroupedExtension } from "@/lib/types";
 import { agentDisplayName, sortAgentNames } from "@/lib/types";
 import { useAgentStore } from "@/stores/agent-store";
 import {
@@ -297,9 +297,18 @@ export function ExtensionTable({
   const setSelectedId = useExtensionStore((s) => s.setSelectedId);
   const searchQuery = useExtensionStore((s) => s.searchQuery);
   const kindFilter = useExtensionStore((s) => s.kindFilter);
+  const agentFilter = useExtensionStore((s) => s.agentFilter);
   const tagFilter = useExtensionStore((s) => s.tagFilter);
   const packFilter = useExtensionStore((s) => s.packFilter);
-  const hasFilters = !!(searchQuery || kindFilter || tagFilter || packFilter);
+  const hideVendorBaseline = useExtensionStore((s) => s.hideVendorBaseline);
+  const hasFilters = !!(
+    searchQuery ||
+    kindFilter ||
+    agentFilter ||
+    tagFilter ||
+    packFilter ||
+    hideVendorBaseline
+  );
   const tableContainerRef = useRef<HTMLDivElement>(null);
   const table = useReactTable({
     data,
@@ -453,17 +462,19 @@ export function ExtensionTable({
             </>
           ) : hasFilters ? (
             <p className="text-sm text-muted-foreground">
-              {t("table.noFilterMatch", {
-                kind: kindFilter
-                  ? tc(`kinds.${kindFilter as ExtensionKind}` as const)
-                  : tc("kinds.all").toLowerCase(),
-              })}
+              {kindFilter
+                ? t("table.noKindMatch", {
+                    kind: tc(`kinds.${kindFilter}` as const),
+                  })
+                : t("table.noFilterMatch")}
               <button
                 onClick={() => {
                   useExtensionStore.getState().setSearchQuery("");
                   useExtensionStore.getState().setKindFilter(null);
+                  useExtensionStore.getState().setAgentFilter(null);
                   useExtensionStore.getState().setTagFilter(null);
                   useExtensionStore.getState().setPackFilter(null);
+                  useExtensionStore.getState().setHideVendorBaseline(false);
                 }}
                 className="ml-1 font-medium text-foreground/70 hover:text-foreground transition-colors"
               >
@@ -473,11 +484,7 @@ export function ExtensionTable({
           ) : (
             <>
               <h4 className="text-sm font-medium text-foreground">
-                {t("table.noKindFound", {
-                  kind: kindFilter
-                    ? tc(`kinds.${kindFilter as ExtensionKind}` as const)
-                    : tc("kinds.all").toLowerCase(),
-                })}
+                {t("table.noExtensions")}
               </h4>
               <p className="mt-1 text-xs text-muted-foreground">
                 {t("table.discoverHint")}
