@@ -85,7 +85,8 @@ export function installBlockReason(
   mcpTransport?: McpTransport,
 ): InstallBlockReason | null {
   if (!INSTALLABLE_KINDS.has(kind)) return "kind-unsupported";
-  // Read-only adapters (PenguinHarness) report MCP as unsupported outright.
+  // Adapters with no MCP writer (PenguinHarness, Rovo CLI) report MCP as
+  // unsupported outright.
   if (kind === "mcp" && agent?.capabilities?.mcp_supported === false)
     return "mcp-unsupported";
   if (kind === "hook") {

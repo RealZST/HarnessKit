@@ -258,9 +258,9 @@ describe("sortAgentNames", () => {
 });
 
 describe("AGENT_ORDER", () => {
-  it("lists 18 agents with pi last", () => {
-    expect(AGENT_ORDER).toHaveLength(18);
-    expect(AGENT_ORDER[AGENT_ORDER.length - 1]).toBe("pi");
+  it("lists 19 agents with rovo last", () => {
+    expect(AGENT_ORDER).toHaveLength(19);
+    expect(AGENT_ORDER[AGENT_ORDER.length - 1]).toBe("rovo");
   });
 });
 
@@ -278,6 +278,7 @@ describe("agentDisplayName", () => {
     expect(agentDisplayName("qoder")).toBe("Qoder");
     expect(agentDisplayName("qoder-cn")).toBe("Qoder CN");
     expect(agentDisplayName("penguin")).toBe("Penguin");
+    expect(agentDisplayName("rovo")).toBe("Rovo CLI");
   });
 
   it("capitalizes first letter for unknown agents", () => {
