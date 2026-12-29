@@ -52,8 +52,6 @@ impl Store {
             )
             .optional()?;
 
-        // unchecked_transaction: safe because Store is behind a Mutex
-        // (single-writer guaranteed at the call sites).
         let tx = self.conn.unchecked_transaction()?;
         if let Some(path) = path {
             tx.execute(

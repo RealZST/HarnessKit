@@ -50,7 +50,6 @@ impl Store {
     }
     /// Persist a custom agent order. `names` is the full ordered list of agent names.
     pub fn set_agent_order(&self, names: &[String]) -> Result<(), HkError> {
-        // unchecked_transaction: safe because Store is behind a Mutex (single-writer guaranteed)
         let tx = self.conn.unchecked_transaction()?;
         for (i, name) in names.iter().enumerate() {
             tx.execute(

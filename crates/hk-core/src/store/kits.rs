@@ -81,7 +81,6 @@ impl Store {
         Ok(r)
     }
     pub fn replace_kit_assets(&self, kit_id: &str, rows: &[KitAssetRow]) -> Result<(), HkError> {
-        // unchecked_transaction: safe because Store is behind a Mutex (single-writer guaranteed)
         let tx = self.conn.unchecked_transaction()?;
         tx.execute("DELETE FROM kit_assets WHERE kit_id = ?1", params![kit_id])?;
         for r in rows {
@@ -116,7 +115,6 @@ impl Store {
         kit_id: &str,
         rows: &[KitConfigFileRow],
     ) -> Result<(), HkError> {
-        // unchecked_transaction: safe because Store is behind a Mutex (single-writer guaranteed)
         let tx = self.conn.unchecked_transaction()?;
         tx.execute(
             "DELETE FROM kit_config_files WHERE kit_id = ?1",
