@@ -4,16 +4,24 @@ use super::*;
 
 impl Store {
     pub fn open(path: &Path) -> Result<Self, HkError> {
-        let conn = Connection::open(path)?;
+        let mut conn = Connection::open(path)?;
+        // Every transaction on this connection writes, so each one takes the
+        // write lock up front. With SQLite's default (DEFERRED), a transaction
+        // that reads first and then writes fails with SQLITE_BUSY at once when
+        // another process holds the lock: waiting could deadlock, so SQLite
+        // skips the busy timeout (5 s, set by rusqlite). BEGIN IMMEDIATE waits.
+        // The store's Mutex does not help here, it covers only this process.
+        conn.set_transaction_behavior(TransactionBehavior::Immediate);
         // secure_delete zeroes freed pages instead of leaving their bytes in the
         // freelist. `disabled_config` holds a disabled MCP entry verbatim,
         // secrets included, so its bytes must not outlive the row.
         //
-        // Both pragmas are per-connection, not stored in the file: every
-        // connection has to set them itself. This is the only place the
-        // HarnessKit DB is opened (the other `Connection::open` calls in the
-        // crate read *other* agents' databases), so setting them here covers
-        // every delete. A second connection added later must repeat them.
+        // Both pragmas and the transaction behavior are per-connection, not
+        // stored in the file: every connection has to set them itself. This is
+        // the only place the HarnessKit DB is opened (the other
+        // `Connection::open` calls in the crate open *other* agents' databases),
+        // so setting them here covers every write and delete. A second
+        // connection added later must repeat them.
         conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA secure_delete = ON")?;
         let store = Self {
             conn,
@@ -83,16 +91,21 @@ impl Store {
              INSERT OR IGNORE INTO schema_version (rowid, version) VALUES (1, 0);",
         )?;
 
-        let current_version: i64 = self.conn.query_row(
-            "SELECT version FROM schema_version WHERE rowid = 1",
-            [],
-            |row| row.get(0),
-        )?;
-
-        // Back up before running any migration
-        if current_version < LATEST_SCHEMA_VERSION {
-            self.backup_before_migrate(current_version);
+        let stored_version = self.schema_version()?;
+        if stored_version >= LATEST_SCHEMA_VERSION {
+            return Ok(());
         }
+
+        // Back up before the transaction, not inside it: closing the copied
+        // file would drop the POSIX locks this process holds on the database.
+        self.backup_before_migrate(stored_version);
+
+        // One transaction, so processes starting together cannot interleave
+        // their migrations and a failed one leaves the schema as it was. The
+        // version is read again under the lock: another process may have
+        // migrated while this one waited.
+        let tx = self.conn.unchecked_transaction()?;
+        let current_version = self.schema_version()?;
 
         if current_version < 1 {
             self.migrate_v1()?;
@@ -136,6 +149,7 @@ impl Store {
             )?;
         }
 
+        tx.commit()?;
         Ok(())
     }
     /// Schema v1: core tables (extensions, audit_results, projects, etc.)
@@ -461,5 +475,44 @@ mod tests {
         assert_eq!(claude.len(), 1);
         let codex = store.list_extensions(None, Some("codex")).unwrap();
         assert_eq!(codex.len(), 1);
+    }
+    #[test]
+    fn concurrent_syncs_from_separate_connections_all_succeed() {
+        let (_store, dir) = test_store();
+        let db_path = dir.path().join("test.db");
+        let start = std::sync::Barrier::new(8);
+        std::thread::scope(|scope| {
+            for _ in 0..8 {
+                scope.spawn(|| {
+                    let store = Store::open(&db_path).unwrap();
+                    start.wait();
+                    for _ in 0..10 {
+                        store.sync_extensions(&[sample_extension()]).unwrap();
+                    }
+                });
+            }
+        });
+    }
+    #[test]
+    fn failed_migration_leaves_the_schema_unchanged() {
+        let (store, dir) = test_store();
+        // Schema v7 rebuilds kit_config_files; without that table it fails
+        // after creating the replacement.
+        store
+            .conn
+            .execute_batch("UPDATE schema_version SET version = 6; DROP TABLE kit_config_files;")
+            .unwrap();
+
+        assert!(Store::open(&dir.path().join("test.db")).is_err());
+
+        let leftover_tables: i64 = store
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE name = 'kit_config_files_new'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(leftover_tables, 0);
     }
 }

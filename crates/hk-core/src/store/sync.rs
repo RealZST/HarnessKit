@@ -272,7 +272,6 @@ impl Store {
         scanned_agents: Option<&[String]>,
         built_in_packs: &[String],
     ) -> Result<(), HkError> {
-        // unchecked_transaction: safe because Store is behind a Mutex (single-writer guaranteed)
         let tx = self.conn.unchecked_transaction()?;
         let known_before = Self::stored_ids(&tx)?;
         let built_in_packs = serde_json::to_string(built_in_packs)?;
@@ -381,7 +380,6 @@ impl Store {
         extensions: &[Extension],
         built_in_packs: &[String],
     ) -> Result<(), HkError> {
-        // unchecked_transaction: safe because Store is behind a Mutex (single-writer guaranteed)
         let tx = self.conn.unchecked_transaction()?;
         let known_before = Self::stored_ids(&tx)?;
         let built_in_packs = serde_json::to_string(built_in_packs)?;
