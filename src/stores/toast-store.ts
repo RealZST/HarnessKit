@@ -23,7 +23,7 @@ export const useToastStore = create<ToastState>((set) => ({
       () => {
         set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));
       },
-      type === "warning" ? 6000 : 2500,
+      type === "warning" || type === "error" ? 6000 : 2500,
     );
   },
   dismiss(id) {

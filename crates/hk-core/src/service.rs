@@ -1366,22 +1366,54 @@ pub(crate) fn skill_target_dir(
         })
 }
 
+/// Something the user should know about an install that went through. The UI
+/// words each one in the user's language, by its code.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(tag = "code", rename_all = "snake_case")]
+pub enum InstallNotice {
+    /// Part of a hook's matcher could not be rewritten in the target agent's
+    /// tool names, so the matcher was written as it stood.
+    MatcherCopiedAsWritten { matcher: String },
+    /// The target agent read MCP servers from `file` only while its own
+    /// config listed none, so it no longer loads the ones `file` lists.
+    McpFallbackUnread { file: String },
+}
+
 /// What `install_to_agent` deployed.
 #[derive(Debug, serde::Serialize)]
 pub struct AgentInstall {
     /// Skill name, MCP server name, or `event:command` for a hook.
     pub name: String,
-    /// The matcher written for a hook when part of it could not be rewritten
-    /// in the target agent's tool names, so the user knows to check it.
-    pub matcher_copied_as_written: Option<String>,
+    pub notice: Option<InstallNotice>,
 }
 
 impl From<String> for AgentInstall {
     fn from(name: String) -> Self {
-        Self {
-            name,
-            matcher_copied_as_written: None,
+        Self { name, notice: None }
+    }
+}
+
+/// Whether the `mcpServers` map in `file` names a server other than
+/// `installed`.
+fn lists_other_mcp_server(file: &std::path::Path, installed: &str) -> bool {
+    std::fs::read_to_string(file)
+        .ok()
+        .and_then(|content| serde_json::from_str::<serde_json::Value>(&content).ok())
+        .and_then(|doc| {
+            let servers = doc.get("mcpServers")?.as_object()?;
+            Some(servers.keys().any(|name| name != installed))
+        })
+        .unwrap_or(false)
+}
+
+/// A path under the user's home written as `~/…`, the way the docs do.
+fn home_relative(path: &std::path::Path) -> String {
+    match path.strip_prefix(crate::home_dir()) {
+        Ok(rest) => {
+            let parts: Vec<_> = rest.iter().map(|part| part.to_string_lossy()).collect();
+            format!("~/{}", parts.join("/"))
         }
+        Err(_) => path.to_string_lossy().into_owned(),
     }
 }
 
@@ -1496,8 +1528,25 @@ pub fn install_to_agent(
                         }
                     })
                 })?;
+            // The agent reads its fallback file only while its own config
+            // lists no server, so the first one written there takes the
+            // fallback's servers away from it.
+            let unread_fallback =
+                target_adapter
+                    .mcp_fallback_path_for(target_scope)
+                    .filter(|fallback| {
+                        target_adapter
+                            .read_mcp_servers_from(&config_path)
+                            .is_empty()
+                            && lists_other_mcp_server(fallback, &entry.name)
+                    });
             deployer::deploy_mcp_server(&config_path, &entry, target_adapter.as_ref())?;
-            Ok(entry.name.into())
+            Ok(AgentInstall {
+                name: entry.name,
+                notice: unread_fallback.map(|fallback| InstallNotice::McpFallbackUnread {
+                    file: home_relative(&fallback),
+                }),
+            })
         }
         ExtensionKind::Hook => {
             let mut source_entry = None;
@@ -1544,31 +1593,42 @@ pub fn install_to_agent(
                 )));
             }
 
-            // Translate event name to the target agent's convention. Agents
-            // disagree on hook event names (Claude `PreToolUse` vs Codex
-            // `pre_tool_use`, etc.) so a missing translation is a hard error.
-            let translated_event = target_adapter
-                .translate_hook_event(&entry.event)
-                .ok_or_else(|| {
-                    HkError::Internal(format!(
-                        "Hook event '{}' is not supported by {}",
-                        entry.event, target_agent
-                    ))
-                })?;
-            let matcher = entry.matcher.as_deref().map(|matcher| {
-                crate::adapter::hook_tools::translate_matcher(
-                    matcher,
-                    &entry.event,
-                    source_adapter.hook_tool_names(&entry.event),
-                    target_adapter.hook_tool_names(&translated_event),
-                )
-            });
-            let matcher_copied_as_written = matcher
-                .as_ref()
-                .filter(|translated| !translated.exact)
-                .map(|translated| translated.matcher.clone());
-            entry.matcher = matcher.map(|translated| translated.matcher);
-            entry.event = translated_event;
+            let notice = if source_adapter.name() == target_adapter.name() {
+                // The agent's own hook, bound for another of its scopes: the
+                // event and matcher are already in its words.
+                None
+            } else {
+                // Translate event name to the target agent's convention.
+                // Agents disagree on hook event names (Claude `PreToolUse` vs
+                // Codex `pre_tool_use`, etc.) so a missing translation is a
+                // hard error.
+                let translated_event = target_adapter
+                    .translate_hook_event(&entry.event)
+                    .ok_or_else(|| {
+                        HkError::Validation(format!(
+                            "Hook event '{}' is not supported by {}",
+                            entry.event, target_agent
+                        ))
+                    })?;
+                let matcher = entry.matcher.as_deref().map(|matcher| {
+                    crate::adapter::hook_tools::translate_matcher(
+                        matcher,
+                        &entry.event,
+                        source_adapter.hook_tool_names(&entry.event),
+                        target_adapter.hook_tool_names(&translated_event),
+                    )
+                });
+                let notice =
+                    matcher
+                        .as_ref()
+                        .filter(|translated| !translated.exact)
+                        .map(|translated| InstallNotice::MatcherCopiedAsWritten {
+                            matcher: translated.matcher.clone(),
+                        });
+                entry.matcher = matcher.map(|translated| translated.matcher);
+                entry.event = translated_event;
+                notice
+            };
 
             // Global installs bail out for agents that don't load user-level
             // hooks instead of writing a config that would silently never
@@ -1601,7 +1661,7 @@ pub fn install_to_agent(
 
             Ok(AgentInstall {
                 name: format!("{}:{}", entry.event, entry.command),
-                matcher_copied_as_written,
+                notice,
             })
         }
         ExtensionKind::Cli => {
@@ -1640,6 +1700,7 @@ pub fn install_to_agent(
 mod tests {
     use super::*;
     use crate::adapter;
+    use crate::error::Refusal;
     use crate::store::Store;
     use std::path::{Path, PathBuf};
     use tempfile::TempDir;
@@ -3493,7 +3554,7 @@ mod tests {
             ("copilot", "Bash"),
         ] {
             let installed = install(&shell_hook, agent).unwrap();
-            assert_eq!(installed.matcher_copied_as_written, None, "{agent}");
+            assert_eq!(installed.notice, None, "{agent}");
             assert_eq!(written(agent)[0].matcher.as_deref(), Some(matcher));
         }
         // Cursor spells "all tools" as no matcher at all.
@@ -3505,7 +3566,12 @@ mod tests {
         );
         // No table for Hermes yet: the matcher is copied and the caller told.
         let installed = install(&shell_hook, "hermes").unwrap();
-        assert_eq!(installed.matcher_copied_as_written.as_deref(), Some("Bash"));
+        assert_eq!(
+            installed.notice,
+            Some(InstallNotice::MatcherCopiedAsWritten {
+                matcher: "Bash".into()
+            })
+        );
 
         // Codex skips prompt hooks, so it must not receive one as a command.
         let err = install(&prompt_hook, "codex").unwrap_err();
@@ -3727,6 +3793,35 @@ mod tests {
         assert!(written.contains("echo hi"));
     }
 
+    #[test]
+    fn an_agents_own_hook_goes_to_its_project_as_written() {
+        let dir = TempDir::new().unwrap();
+        let home = dir.path();
+        let store = Mutex::new(Store::open(&home.join("test.db")).unwrap());
+        let project_dir = home.join("proj");
+        std::fs::create_dir_all(&project_dir).unwrap();
+        let scope = register_test_project(&store, "proj", &project_dir);
+        // `TaskCompleted` is in no event table, and `Shell` is no Claude tool.
+        std::fs::create_dir_all(home.join(".claude")).unwrap();
+        std::fs::write(
+            home.join(".claude").join("settings.json"),
+            r#"{"hooks":{"TaskCompleted":[{"matcher":"Shell","hooks":[{"type":"command","command":"echo done"}]}]}}"#,
+        )
+        .unwrap();
+        let adapters: Vec<Box<dyn adapter::AgentAdapter>> = vec![Box::new(
+            adapter::claude::ClaudeAdapter::with_home(home.to_path_buf()),
+        )];
+        let hook = scanner::scan_hooks(adapters[0].as_ref()).remove(0);
+        store.lock().insert_extension(&hook).unwrap();
+
+        let installed =
+            install_to_agent(&store, &adapters, &hook.id, "claude", None, &scope).unwrap();
+
+        assert_eq!(installed.notice, None);
+        let written = read_json(project_dir.join(".claude").join("settings.json"));
+        assert_eq!(written["hooks"]["TaskCompleted"][0]["matcher"], "Shell");
+    }
+
     /// No shipped adapter reports `supports_global_hook_install() == false`,
     /// so the guard in `install_to_agent` would otherwise be untested. This
     /// stub keeps it covered for whichever agent needs it next.
@@ -3931,6 +4026,66 @@ mod tests {
         assert!(deployed.contains("npx"), "{deployed}");
     }
 
+    #[test]
+    fn the_first_mcp_server_installed_to_zcode_reports_the_file_it_stops_reading() {
+        // What installing Claude's `linear` to ZCode reports, given ZCode's
+        // own config and the shared file it falls back to.
+        let notice = |zcode_config: &str, shared_file: &str| {
+            let dir = TempDir::new().unwrap();
+            let home = dir.path();
+            let store = Mutex::new(Store::open(&home.join("test.db")).unwrap());
+            for (path, content) in [
+                (
+                    ".claude.json",
+                    r#"{"mcpServers":{"linear":{"command":"npx"}}}"#,
+                ),
+                (".zcode/cli/config.json", zcode_config),
+                (".agents/mcp.json", shared_file),
+            ] {
+                std::fs::create_dir_all(home.join(path).parent().unwrap()).unwrap();
+                std::fs::write(home.join(path), content).unwrap();
+            }
+            let adapters: Vec<Box<dyn adapter::AgentAdapter>> = vec![
+                Box::new(adapter::claude::ClaudeAdapter::with_home(
+                    home.to_path_buf(),
+                )),
+                Box::new(adapter::zcode::ZcodeAdapter::with_home(home.to_path_buf())),
+            ];
+            let linear = scanner::scan_mcp_servers(adapters[0].as_ref()).remove(0);
+            store.lock().insert_extension(&linear).unwrap();
+            install_to_agent(
+                &store,
+                &adapters,
+                &linear.id,
+                "zcode",
+                None,
+                &ConfigScope::Global,
+            )
+            .unwrap()
+            .notice
+        };
+        let files_server = r#"{"mcpServers":{"files":{"command":"npx"}}}"#;
+
+        // ZCode's config lists no server, so it has been loading `files`.
+        assert!(matches!(
+            notice("{}", files_server),
+            Some(InstallNotice::McpFallbackUnread { .. })
+        ));
+        // It lists one already: ZCode stopped reading the shared file before.
+        assert_eq!(
+            notice(
+                r#"{"mcp":{"servers":{"github":{"command":"npx"}}}}"#,
+                files_server
+            ),
+            None
+        );
+        // The shared file holds nothing but the server being installed.
+        assert_eq!(
+            notice("{}", r#"{"mcpServers":{"linear":{"command":"npx"}}}"#),
+            None
+        );
+    }
+
     /// A ZCode home laid out the way ZCode 4.2.1 leaves it: two plugins
     /// installed for the user and one recorded for a workspace, with the
     /// switch of a built-in plugin beside theirs.
@@ -4049,7 +4204,7 @@ mod tests {
         assert!(listed().iter().all(|row| !row.enabled));
         assert!(matches!(
             toggle(&rows[1].id, true),
-            Err(HkError::Validation(_))
+            Err(HkError::Refused(Refusal::ZcodePluginsOff))
         ));
     }
 

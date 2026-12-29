@@ -3,6 +3,7 @@ use crate::adapter::{
     HookEntry, HookFormat, HookKind, McpFormat, McpServerEntry, McpTransport, RemoteMcpSchema,
     hook_handler,
 };
+use crate::error::Refusal;
 use fs2::FileExt;
 use std::io::{Read as _, Seek as _, SeekFrom, Write as _};
 use std::path::{Path, PathBuf};
@@ -2982,11 +2983,7 @@ pub fn set_zcode_plugin_enabled(
         let plugins_off =
             config.pointer("/plugins/enabled").and_then(|v| v.as_bool()) == Some(false);
         if enabled && plugins_off {
-            return Err(HkError::Validation(
-                "Plugins are turned off in ZCode's config (`plugins.enabled` is false), \
-                 so no plugin can be enabled."
-                    .into(),
-            ));
+            return Err(HkError::Refused(Refusal::ZcodePluginsOff));
         }
         json_object_at_or_insert(config, &["plugins", "enabledPlugins"])?
             .insert(plugin_id.to_string(), serde_json::Value::Bool(enabled));

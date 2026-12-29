@@ -155,7 +155,7 @@ export const AGENT_REFERENCE_ZH: Readonly<Record<string, Sentences>> = {
     notes: [
       "HarnessKit 列出用户在 ZCode 中安装的 plugin，不列出 ZCode 内建的 plugin。",
       "HarnessKit 暂不读取项目的 `.zcode/config.json` 中的 MCP server 和 hook。",
-      "ZCode 仅在自身配置中没有 MCP server 时读取 `~/.agents/mcp.json`。HarnessKit 不列出该文件中的 server；向 ZCode 安装 server 后，ZCode 不再读取该文件。",
+      "ZCode 仅在自身配置中没有 MCP server 时读取 `~/.agents/mcp.json`。HarnessKit 不列出该文件中的 server；向 ZCode 安装 server 后，ZCode 不再读取该文件，HarnessKit 会在安装时提示。",
       "ZCode 仅在 `hooks.enabled` 为 `true` 时运行其配置文件中的 hook。HarnessKit 安装或启用 hook 时，若该开关处于关闭状态，会将其打开，并为文件中已有的 hook 设置 `enabled: false`，使它们保持禁用。",
     ],
   },

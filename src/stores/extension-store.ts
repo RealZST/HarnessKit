@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { shippedPacks } from "@/lib/agent-capabilities";
-import { parseError } from "@/lib/error-types";
+import { type HkError, parseError } from "@/lib/error-types";
 import i18n from "@/lib/i18n";
 import {
   type InstallOutcome,
@@ -57,6 +57,28 @@ async function runPendingDeletes(ids: Iterable<string>): Promise<unknown> {
   } catch (e) {
     return e;
   }
+}
+
+/** A copy the backend failed to enable or disable, and its error. */
+export interface ToggleFailure {
+  row: Extension;
+  error: HkError;
+}
+
+/** Flip `rows` on or off in the backend; resolves to the ones that failed. */
+async function toggleRows(
+  rows: Extension[],
+  enabled: boolean,
+): Promise<ToggleFailure[]> {
+  const results = await Promise.allSettled(
+    rows.map((row) => api.toggleExtension(row.id, enabled)),
+  );
+  warnRedactedSecrets(results, (i) => rows[i].name);
+  return results.flatMap((result, i) =>
+    result.status === "rejected"
+      ? [{ row: rows[i], error: parseError(result.reason) }]
+      : [],
+  );
 }
 
 /** Surface per-server warnings for MCP entries restored with `<redacted>`
@@ -148,8 +170,12 @@ interface ExtensionState {
       shouldStop?: () => boolean;
     },
   ) => Promise<void>;
-  toggle: (groupKey: string, enabled: boolean) => Promise<boolean>;
-  batchToggle: (enabled: boolean) => Promise<void>;
+  /** Both resolve to the copies that could not be flipped. */
+  toggle: (
+    group: GroupedExtension,
+    enabled: boolean,
+  ) => Promise<ToggleFailure[]>;
+  batchToggle: (enabled: boolean) => Promise<ToggleFailure[]>;
   undoDelete: () => void;
   confirmDelete: () => Promise<void>;
   checkingUpdates: boolean;
@@ -380,8 +406,7 @@ export const useExtensionStore = create<ExtensionState>((set, get) => ({
           targetScope,
           pair.isHermesSkill ? hermesCategory : undefined,
         );
-        outcome.matcherCopiedAsWritten =
-          installed.matcher_copied_as_written ?? undefined;
+        outcome.notice = installed.notice ?? undefined;
       } catch (e) {
         outcome.error = parseError(e).message;
       }
@@ -399,12 +424,7 @@ export const useExtensionStore = create<ExtensionState>((set, get) => ({
     }
   },
 
-  async toggle(groupKey, enabled) {
-    const group = get()
-      .grouped()
-      .find((g) => g.groupKey === groupKey);
-    if (!group) return false;
-
+  async toggle(group, enabled) {
     // For CLI: also toggle all child extensions
     let allToToggle = [...group.instances];
     if (group.kind === "cli") {
@@ -426,48 +446,27 @@ export const useExtensionStore = create<ExtensionState>((set, get) => ({
       ),
     }));
 
-    const results = await Promise.allSettled(
-      allToToggle.map((e) => api.toggleExtension(e.id, enabled)),
-    );
-
-    warnRedactedSecrets(results, (i) => allToToggle[i].name);
-
-    const failedIds = new Set<string>();
-    results.forEach((result, index) => {
-      if (result.status === "rejected") {
-        failedIds.add(allToToggle[index].id);
-      }
-    });
-
-    if (failedIds.size > 0) {
+    const failures = await toggleRows(allToToggle, enabled);
+    if (failures.length > 0) {
+      const failedIds = new Set(failures.map((f) => f.row.id));
       set((s) => ({
         extensions: s.extensions.map((e) =>
           failedIds.has(e.id) ? { ...e, enabled: !enabled } : e,
         ),
       }));
       get().fetch();
-      return false;
     }
-    return true;
+    return failures;
   },
 
   async batchToggle(enabled) {
-    const ids = expandGroupKeys(get().grouped(), get().selectedIds);
-    const results = await Promise.allSettled(
-      ids.map((id) => api.toggleExtension(id, enabled)),
+    const failures = await toggleRows(
+      expandGroupKeys(get().grouped(), get().selectedIds),
+      enabled,
     );
-
-    const extById = new Map(get().extensions.map((e) => [e.id, e]));
-    warnRedactedSecrets(results, (i) => extById.get(ids[i])?.name ?? ids[i]);
-
-    const failedIds = new Set<string>();
-    results.forEach((result, index) => {
-      if (result.status === "rejected") {
-        failedIds.add(ids[index]);
-      }
-    });
     set({ selectedIds: new Set() });
     get().fetch();
+    return failures;
   },
 
   undoDelete() {

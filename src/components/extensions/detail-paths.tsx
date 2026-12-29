@@ -5,8 +5,12 @@ import type {
   Extension,
   GroupedExtension,
 } from "@/lib/types";
-import { agentDisplayName, instanceDir, instanceVersion } from "@/lib/types";
-import { hookEventName } from "./extension-name";
+import {
+  agentDisplayName,
+  hookEventName,
+  instanceDir,
+  instanceVersion,
+} from "@/lib/types";
 
 interface DetailPathsProps {
   group: GroupedExtension;

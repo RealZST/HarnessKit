@@ -47,7 +47,13 @@
     "enabled": "已啟用",
     "disabled": "已停用",
     "toggleSuccess": "{{name}} {{action}}。將在新 session 生效",
-    "toggleFailed": "{{action}} {{name}} 失敗",
+    "enableFailed": "無法啟用 {{name}}",
+    "disableFailed": "無法停用 {{name}}",
+    "enableRefused": "無法啟用 {{name}}：{{reason}}",
+    "disableRefused": "無法停用 {{name}}：{{reason}}",
+    "copyOnAgent": "{{agent}} 上的 {{name}}",
+    "andMore": "{{names}} 及另外 {{count}} 個",
+    "sentenceSeparator": "。",
     "ariaLabel": "擴充表格",
     "emptyScope": "{{scope}} 中沒有設定任何擴充",
     "emptyScopeHint": "從市集安裝到這個專案，或切換範圍檢視你的全域擴充。",
@@ -92,7 +98,6 @@
     "removedFromRepo": "儲存庫已不再提供",
     "updateCheckFailed": "檢查更新失敗：{{message}}",
     "installed": "{{time}}安裝",
-    "toggleSuccess": "擴充{{action}}。將在新 session 生效",
     "agents": "代理",
     "installToAgent": "安裝到代理",
     "hooksNotSupported": "不支援 hook",
@@ -100,11 +105,13 @@
     "kiroGlobalHooksPending": "該代理不載入使用者層級（全域）hook——請將此 hook 安裝到專案層",
     "projectScopeUnsupported": "{{agent}} 尚不支援專案層 {{kind}} 安裝",
     "remoteTransportUnsupported": "{{agent}} 不支援 {{transport}} 遠端 MCP server",
+    "hookEventUnsupported": "{{agent}} 沒有與 {{event}} 對應的事件",
     "cliChildrenSkipped_one": "已跳過 {{count}} 個該代理在此範圍無法安裝的隨附項目",
     "cliChildrenSkipped_other": "已跳過 {{count}} 個該代理在此範圍無法安裝的隨附項目",
     "installToSuccess": "已安裝到 {{agent}}。將在新 session 生效",
     "installToFailed": "安裝到 {{agent}} 失敗：{{reason}}",
     "installToMatcherCopied": "已安裝到 {{agent}}。matcher「{{matcher}}」依原樣寫入，請確認 {{agent}} 能比對該寫法",
+    "installToFallbackUnread": "已安裝到 {{agent}}。{{agent}} 不再讀取 {{file}}，如仍需其中的 server，請新增到 {{agent}}",
     "nothingToInstall": "{{agent}} 沒有需要安裝的項目",
     "permissions": "權限",
     "documentation": "文件",
@@ -196,6 +203,7 @@
     "planSkipped_other": "跳過 {{count}} 項",
     "hermesNote": "傳送到 Hermes 的 skill 會放入其預設分類。",
     "matcherCopied": "matcher「{{matcher}}」依原樣寫入，請確認該 agent 能比對",
+    "fallbackUnread": "{{agent}} 不再讀取 {{file}}，如仍需其中的 server 請另行新增",
     "start": "安裝 ({{count}})",
     "installing": "正在安裝 {{done}}/{{total}}…",
     "installed_one": "已安裝 {{count}} 項",
@@ -216,6 +224,7 @@
       "globalHookBlocked": "不支援全域 hook",
       "scopeUnsupported": "該範圍不支援",
       "transportUnsupported": "不支援該傳輸類型",
+      "hookEventUnsupported": "沒有對應的 hook 事件",
       "coveredBy": "已由 {{names}} 涵蓋",
       "includedElsewhere": "已透過其他所選項目包含",
       "noSource": "無可安裝副本"
@@ -260,5 +269,9 @@
     "openInFinder": "在 Finder 中開啟",
     "openInExplorer": "在檔案總管中開啟",
     "showFull": "顯示完整檔案"
+  },
+  "refusal": {
+    "zcodePluginsOff": "需要先開啟 ZCode 的 plugin 總開關",
+    "dshRowWithoutId": "該列沒有 id，請先在 cordis.patch.yml 中新增"
   }
 }

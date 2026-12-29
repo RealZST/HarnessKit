@@ -47,7 +47,13 @@
     "enabled": "enabled",
     "disabled": "disabled",
     "toggleSuccess": "{{name}} {{action}}. Takes effect in new sessions",
-    "toggleFailed": "Failed to {{action}} {{name}}",
+    "enableFailed": "Could not enable {{name}}",
+    "disableFailed": "Could not disable {{name}}",
+    "enableRefused": "Could not enable {{name}}: {{reason}}",
+    "disableRefused": "Could not disable {{name}}: {{reason}}",
+    "copyOnAgent": "{{name}} on {{agent}}",
+    "andMore": "{{names}} and {{count}} more",
+    "sentenceSeparator": ". ",
     "ariaLabel": "Extensions table",
     "emptyScope": "No extensions configured in {{scope}}",
     "emptyScopeHint": "Install from Marketplace to set up this project, or switch scope to see your global extensions.",
@@ -92,7 +98,6 @@
     "removedFromRepo": "No longer available in the repository",
     "updateCheckFailed": "Update check failed: {{message}}",
     "installed": "Installed {{time}}",
-    "toggleSuccess": "Extension {{action}}. Takes effect in new sessions",
     "agents": "Agents",
     "installToAgent": "Install to Agent",
     "hooksNotSupported": "Hooks not supported",
@@ -100,11 +105,13 @@
     "kiroGlobalHooksPending": "This agent doesn't load user-level (global) hooks — install this hook per-project instead",
     "projectScopeUnsupported": "{{agent}} doesn't support project-level {{kind}} installs yet",
     "remoteTransportUnsupported": "{{agent}} doesn't support {{transport}} remote MCP servers",
+    "hookEventUnsupported": "{{agent}} has no event that matches {{event}}",
     "cliChildrenSkipped_one": "Skipped {{count}} bundled item this agent can't take here",
     "cliChildrenSkipped_other": "Skipped {{count}} bundled items this agent can't take here",
     "installToSuccess": "Installed to {{agent}}. Takes effect in new sessions",
     "installToFailed": "Failed to install to {{agent}}: {{reason}}",
     "installToMatcherCopied": "Installed to {{agent}}. Matcher “{{matcher}}” was copied as written; check that {{agent}} matches on it",
+    "installToFallbackUnread": "Installed to {{agent}}. {{agent}} no longer reads {{file}}; add the servers in it to {{agent}} if you still need them",
     "nothingToInstall": "Nothing to install on {{agent}}",
     "permissions": "Permissions",
     "documentation": "Documentation",
@@ -196,6 +203,7 @@
     "planSkipped_other": "{{count}} skipped",
     "hermesNote": "Skills sent to Hermes go to its default category.",
     "matcherCopied": "matcher “{{matcher}}” copied as written; check that the agent matches on it",
+    "fallbackUnread": "{{agent}} no longer reads {{file}}; add the servers in it if you still need them",
     "start": "Install ({{count}})",
     "installing": "Installing {{done}} of {{total}}…",
     "installed_one": "{{count}} installed",
@@ -216,6 +224,7 @@
       "globalHookBlocked": "global hooks not supported",
       "scopeUnsupported": "not supported at this scope",
       "transportUnsupported": "transport not supported",
+      "hookEventUnsupported": "no matching hook event",
       "coveredBy": "covered by {{names}}",
       "includedElsewhere": "included via another selected item",
       "noSource": "no installable copy"
@@ -260,5 +269,9 @@
     "openInFinder": "Open in Finder",
     "openInExplorer": "Open in File Explorer",
     "showFull": "Show full file"
+  },
+  "refusal": {
+    "zcodePluginsOff": "turn on ZCode's plugin switch first",
+    "dshRowWithoutId": "its row has no id, add one in cordis.patch.yml"
   }
 }

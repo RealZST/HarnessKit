@@ -533,7 +533,7 @@ export const AGENT_REFERENCE: readonly AgentReference[] = [
     notes: [
       "HarnessKit lists the plugins you install in ZCode, not the ones built into it.",
       "HarnessKit does not read the MCP servers and hooks in a project's `.zcode/config.json` yet.",
-      "ZCode reads `~/.agents/mcp.json` only while its own config holds no MCP server. HarnessKit does not list the servers in that file, and once it installs a server to ZCode, ZCode stops reading it.",
+      "ZCode reads `~/.agents/mcp.json` only while its own config holds no MCP server. HarnessKit does not list the servers in that file, and once it installs a server to ZCode, ZCode stops reading it; HarnessKit says so when that happens.",
       "ZCode runs the hooks in its config file only while `hooks.enabled` is `true`. When HarnessKit installs or enables a hook and that switch is off, it turns the switch on and sets `enabled: false` on the hooks already in the file, so they stay off.",
     ],
   },

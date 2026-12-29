@@ -316,14 +316,12 @@ export function findCliChildren(
   );
 }
 
-/** Expand selected groupKeys into the underlying extension IDs. */
+/** Expand selected groupKeys into the underlying extensions. */
 export function expandGroupKeys(
   groups: GroupedExtension[],
   keys: Set<string>,
-): string[] {
-  return groups
-    .filter((g) => keys.has(g.groupKey))
-    .flatMap((g) => g.instances.map((e) => e.id));
+): Extension[] {
+  return groups.filter((g) => keys.has(g.groupKey)).flatMap((g) => g.instances);
 }
 
 // ---------------------------------------------------------------------------

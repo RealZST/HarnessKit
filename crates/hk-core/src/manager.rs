@@ -1,4 +1,5 @@
 use crate::HkError;
+use crate::error::Refusal;
 use crate::models::*;
 use crate::store::Store;
 use crate::{adapter, deployer, sanitize, scanner};
@@ -625,9 +626,9 @@ fn disabled_plugin_name(path: &Path) -> String {
 /// precisely how dsh's own web-app bundle disables base rows. The bundle's
 /// patch file is a read-only input; the write still goes to the home patch.
 ///
-/// One non-toggleable class, with its own backend `Validation` error (UI
-/// graying alone is not a guard): anonymous rows (`uri` None) have no id to
-/// target — advise adding one (P0 MCP wording pattern).
+/// One non-toggleable class, which the backend refuses (UI graying alone is
+/// not a guard): anonymous rows (`uri` None) have no id to target — advise
+/// adding one (P0 MCP wording pattern).
 fn dsh_plugin_toggle_target(
     plugin: &adapter::PluginEntry,
 ) -> Result<(String, Vec<PathBuf>), HkError> {
@@ -643,10 +644,10 @@ fn dsh_plugin_toggle_target(
             }
             Ok((row_id.clone(), plugin.base_layers.clone()))
         }
-        None => Err(HkError::Validation(format!(
-            "the insert row for '{}' has no id — add an `id:` to the row in cordis.patch.yml so a patch override can target it ({})",
-            plugin.name, plugin.source
-        ))),
+        None => Err(HkError::Refused(Refusal::DshRowWithoutId {
+            name: plugin.name.clone(),
+            source: plugin.source.clone(),
+        })),
     }
 }
 
@@ -3768,7 +3769,8 @@ mod dsh_plugin_dispatch_tests {
         .unwrap_err();
         assert!(matches!(
             &e,
-            HkError::Validation(m) if m.contains("no id") && m.contains("(profile web, anonymous row)")
+            HkError::Refused(Refusal::DshRowWithoutId { source, .. })
+                if source == "profile web, anonymous row"
         ));
     }
 }

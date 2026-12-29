@@ -47,7 +47,13 @@
     "enabled": "已启用",
     "disabled": "已禁用",
     "toggleSuccess": "{{name}} {{action}}。将在新会话中生效",
-    "toggleFailed": "{{action}} {{name}} 失败",
+    "enableFailed": "无法启用 {{name}}",
+    "disableFailed": "无法禁用 {{name}}",
+    "enableRefused": "无法启用 {{name}}：{{reason}}",
+    "disableRefused": "无法禁用 {{name}}：{{reason}}",
+    "copyOnAgent": "{{agent}} 上的 {{name}}",
+    "andMore": "{{names}} 及另外 {{count}} 个",
+    "sentenceSeparator": "。",
     "ariaLabel": "扩展表格",
     "emptyScope": "{{scope}} 中没有配置扩展",
     "emptyScopeHint": "从市场安装以配置此项目，或切换范围查看你的全局扩展。",
@@ -92,7 +98,6 @@
     "removedFromRepo": "仓库中已不再提供",
     "updateCheckFailed": "更新检查失败：{{message}}",
     "installed": "{{time}}安装",
-    "toggleSuccess": "扩展{{action}}。将在新会话中生效",
     "agents": "智能体",
     "installToAgent": "安装到智能体",
     "hooksNotSupported": "不支持 hook",
@@ -100,11 +105,13 @@
     "kiroGlobalHooksPending": "该智能体不加载用户级（全局）hook——请将此 hook 安装到项目级",
     "projectScopeUnsupported": "{{agent}} 尚不支持项目级 {{kind}} 安装",
     "remoteTransportUnsupported": "{{agent}} 不支持 {{transport}} 远程 MCP 服务器",
+    "hookEventUnsupported": "{{agent}} 没有与 {{event}} 对应的事件",
     "cliChildrenSkipped_one": "已跳过 {{count}} 个该智能体在此范围无法安装的捆绑项",
     "cliChildrenSkipped_other": "已跳过 {{count}} 个该智能体在此范围无法安装的捆绑项",
     "installToSuccess": "已安装到 {{agent}}。将在新会话中生效",
     "installToFailed": "安装到 {{agent}} 失败：{{reason}}",
     "installToMatcherCopied": "已安装到 {{agent}}。matcher「{{matcher}}」按原样写入，请确认 {{agent}} 能匹配该写法",
+    "installToFallbackUnread": "已安装到 {{agent}}。{{agent}} 不再读取 {{file}}，如仍需其中的 server，请添加到 {{agent}}",
     "nothingToInstall": "{{agent}} 没有需要安装的项",
     "permissions": "权限",
     "documentation": "文档",
@@ -196,6 +203,7 @@
     "planSkipped_other": "跳过 {{count}} 项",
     "hermesNote": "发送到 Hermes 的 skill 会放入其默认分类。",
     "matcherCopied": "matcher「{{matcher}}」按原样写入，请确认该 agent 能匹配",
+    "fallbackUnread": "{{agent}} 不再读取 {{file}}，如仍需其中的 server 请另行添加",
     "start": "安装 ({{count}})",
     "installing": "正在安装 {{done}}/{{total}}…",
     "installed_one": "已安装 {{count}} 项",
@@ -216,6 +224,7 @@
       "globalHookBlocked": "不支持全局 hook",
       "scopeUnsupported": "该范围不支持",
       "transportUnsupported": "不支持该传输类型",
+      "hookEventUnsupported": "没有对应的 hook 事件",
       "coveredBy": "已由 {{names}} 涵盖",
       "includedElsewhere": "已通过其他所选项包含",
       "noSource": "无可安装副本"
@@ -260,5 +269,9 @@
     "openInFinder": "在访达中打开",
     "openInExplorer": "在文件资源管理器中打开",
     "showFull": "显示完整文件"
+  },
+  "refusal": {
+    "zcodePluginsOff": "需要先打开 ZCode 的 plugin 总开关",
+    "dshRowWithoutId": "该行没有 id，请先在 cordis.patch.yml 中添加"
   }
 }

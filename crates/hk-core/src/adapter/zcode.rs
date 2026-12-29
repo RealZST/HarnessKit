@@ -14,6 +14,7 @@ use super::{
     AgentAdapter, HookEntry, HookFormat, HookKind, McpFormat, McpServerEntry, McpTransport,
     PluginEntry, ProjectMarker, RemoteMcpSchema,
 };
+use crate::models::ConfigScope;
 use std::path::{Path, PathBuf};
 
 pub struct ZcodeAdapter {
@@ -138,6 +139,13 @@ impl AgentAdapter for ZcodeAdapter {
 
     fn hook_config_path(&self) -> PathBuf {
         self.config_file()
+    }
+
+    fn mcp_fallback_path_for(&self, scope: &ConfigScope) -> Option<PathBuf> {
+        // ZCode reads `.agents/mcp.json` when the `.zcode` config of the same
+        // scope lists no server, and never merges the two. Only the user's
+        // is given: a project's `.zcode/config.json` is not written here.
+        matches!(scope, ConfigScope::Global).then(|| self.home.join(".agents").join("mcp.json"))
     }
 
     fn plugin_dirs(&self) -> Vec<PathBuf> {

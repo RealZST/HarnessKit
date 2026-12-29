@@ -19,8 +19,10 @@ import { DeleteDialog } from "@/components/extensions/delete-dialog";
 import { CliSections } from "@/components/extensions/detail-cli-sections";
 import { DetailHeader } from "@/components/extensions/detail-header";
 import { DetailPaths } from "@/components/extensions/detail-paths";
+import { installNoticeText } from "@/components/extensions/install-notice";
 import { PermissionDetail } from "@/components/extensions/permission-detail";
 import { SkillFileSection } from "@/components/extensions/skill-file-section";
+import { toggleGroup } from "@/components/extensions/toggle-feedback";
 import { RepositoryLink } from "@/components/repositories/repository-link";
 import { AgentMascot } from "@/components/shared/agent-mascot/agent-mascot";
 import { HermesCategoryPicker } from "@/components/shared/hermes-category-picker";
@@ -33,7 +35,11 @@ import {
 } from "@/lib/agent-capabilities";
 import { copyPathToClipboard } from "@/lib/copy-path";
 import i18n from "@/lib/i18n";
-import { buildInstallPlan, type InstallOutcome } from "@/lib/install-plan";
+import {
+  buildInstallPlan,
+  type InstallOutcome,
+  newest,
+} from "@/lib/install-plan";
 import { api } from "@/lib/invoke";
 import { isDesktop, isMac } from "@/lib/transport";
 import type {
@@ -45,6 +51,7 @@ import {
   agentDisplayName,
   extensionGroupKey,
   groupOwnerRepo,
+  hookEventName,
   isValidPackFormat,
   normalizePack,
   sharesKindAndName,
@@ -80,7 +87,6 @@ export function ExtensionDetail() {
   const grouped = useExtensionStore((s) => s.grouped);
   const selectedId = useExtensionStore((s) => s.selectedId);
   const setSelectedId = useExtensionStore((s) => s.setSelectedId);
-  const toggle = useExtensionStore((s) => s.toggle);
   const updateStatuses = useExtensionStore((s) => s.updateStatuses);
   const updateExtension = useExtensionStore((s) => s.updateExtension);
   const setPinned = useExtensionStore((s) => s.setPinned);
@@ -190,23 +196,24 @@ export function ExtensionDetail() {
     setHermesCategoryPicker(false);
     const agentName = agentDisplayName(agent.name);
     const error = outcomes.find((o) => o.error)?.error;
+    const notices = outcomes.flatMap((o) => (o.notice ? [o.notice] : []));
     if (error) {
       toast.error(
         t("detail.installToFailed", { agent: agentName, reason: error }),
       );
-      return;
+    } else {
+      flashInstalled(agent.name);
+      if (notices.length === 0) {
+        toast.success(t("detail.installToSuccess", { agent: agentName }));
+      }
     }
-    flashInstalled(agent.name);
-    const matcher = outcomes.find(
-      (o) => o.matcherCopiedAsWritten,
-    )?.matcherCopiedAsWritten;
-    if (matcher) {
+    // A bundle can fail on one part after another landed with a notice,
+    // which no later install would raise again.
+    for (const notice of notices) {
       toast.warning(
-        t("detail.installToMatcherCopied", { agent: agentName, matcher }),
+        installNoticeText(notice, error ? "row" : "toast", agentName),
       );
-      return;
     }
-    toast.success(t("detail.installToSuccess", { agent: agentName }));
   };
   const [activeInstanceId, setActiveInstanceId] = useState<string | null>(null);
   const [showDelete, setShowDelete] = useState(false);
@@ -446,13 +453,7 @@ export function ExtensionDetail() {
         {/* 1. Status + Source row */}
         <div className="mt-4 flex items-center gap-2">
           <button
-            onClick={() => {
-              toggle(group.groupKey, !group.enabled);
-              const action = group.enabled
-                ? t("detail.disabled")
-                : t("detail.enabled");
-              toast.success(t("detail.toggleSuccess", { action }));
-            }}
+            onClick={() => toggleGroup(group)}
             aria-pressed={group.enabled}
             className={`shrink-0 rounded-full px-3 py-1 text-xs font-medium ${
               group.enabled
@@ -684,7 +685,8 @@ export function ExtensionDetail() {
               agentOrder,
             );
             if (detectedAgents.length === 0) return null;
-            const mcpTransport = group.instances[0]?.mcp_transport;
+            // The copy an install writes, which the tiles are judged by.
+            const installSource = newest(group.instances);
             return (
               <div className="mt-3">
                 <h4 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
@@ -704,19 +706,21 @@ export function ExtensionDetail() {
                 </div>
                 <div className="flex flex-wrap gap-1.5" aria-live="polite">
                   {detectedAgents.map((agent) => {
-                    // Same gate as the bulk install plan, so a tile greyed
-                    // out here is exactly what a bulk run would skip.
-                    const blockReason = installBlockReason(
-                      agent,
-                      group.kind,
-                      effectiveTarget ?? scope,
-                      mcpTransport,
-                    );
-                    const blocked = blockReason !== null;
                     // Already has a copy in the target scope: shown as
                     // installed (check icon) instead of hidden, so the user
                     // can see WHERE this extension already lives.
                     const isInstalled = agentsInTargetScope.has(agent.name);
+                    // Same gate as the bulk install plan, so a tile greyed
+                    // out here is exactly what a bulk run would skip. Like
+                    // the plan, it asks what the copy needs of the agent
+                    // only when the agent has none yet.
+                    const blockReason = installBlockReason(
+                      agent,
+                      group.kind,
+                      effectiveTarget ?? scope,
+                      isInstalled ? undefined : installSource,
+                    );
+                    const blocked = blockReason !== null;
                     const isFlashing = justInstalled.has(agent.name);
                     const disabled =
                       !effectiveTarget ||
@@ -746,10 +750,18 @@ export function ExtensionDetail() {
                                       ? t("detail.remoteTransportUnsupported", {
                                           agent: agentDisplayName(agent.name),
                                           transport: (
-                                            mcpTransport ?? "http"
+                                            installSource?.mcp_transport ??
+                                            "http"
                                           ).toUpperCase(),
                                         })
-                                      : undefined
+                                      : blockReason === "hook-event-unsupported"
+                                        ? t("detail.hookEventUnsupported", {
+                                            agent: agentDisplayName(agent.name),
+                                            event: hookEventName(
+                                              installSource?.name ?? "",
+                                            ),
+                                          })
+                                        : undefined
                         }
                         onClick={() => {
                           if (!blocked && !isInstalled) runInstall(agent);

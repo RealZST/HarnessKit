@@ -8,11 +8,19 @@ export type HkErrorKind =
   | "Database"
   | "CommandFailed"
   | "Validation"
-  | "Internal";
+  | "Internal"
+  | "Refused";
+
+/** The refusals the backend names by code (hk-core's `Refusal`): states the
+ *  user can change, which the UI words in the user's language. */
+export type RefusalCode = "zcode_plugins_off" | "dsh_row_without_id";
 
 export interface HkError {
   kind: HkErrorKind;
+  /** The backend's English wording. */
   message: string;
+  /** Present on a `Refused` error. */
+  refusal?: { code: RefusalCode };
 }
 
 /**

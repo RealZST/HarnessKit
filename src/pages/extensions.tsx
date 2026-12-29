@@ -6,6 +6,7 @@ import { BulkInstallDialog } from "@/components/extensions/bulk-install-dialog";
 import { ExtensionDetail } from "@/components/extensions/extension-detail";
 import { ExtensionFilters } from "@/components/extensions/extension-filters";
 import { ExtensionTable } from "@/components/extensions/extension-table";
+import { toggleSelected } from "@/components/extensions/toggle-feedback";
 import { useScope } from "@/hooks/use-scope";
 import { useAgentStore } from "@/stores/agent-store";
 import { hasUpdate, inScope, pendingUpdates } from "@/stores/extension-helpers";
@@ -121,7 +122,6 @@ export default function ExtensionsPage() {
   const fetch = useExtensionStore((s) => s.fetch);
   const selectedId = useExtensionStore((s) => s.selectedId);
   const selectedIds = useExtensionStore((s) => s.selectedIds);
-  const batchToggle = useExtensionStore((s) => s.batchToggle);
   const checkUpdates = useExtensionStore((s) => s.checkUpdates);
   const checkingUpdates = useExtensionStore((s) => s.checkingUpdates);
   const updateAll = useExtensionStore((s) => s.updateAll);
@@ -238,24 +238,14 @@ export default function ExtensionsPage() {
                 {t("page.selectedCount", { count: selectedIds.size })}
               </span>
               <button
-                onClick={() => {
-                  batchToggle(true);
-                  toast.success(
-                    t("page.enabledCount", { count: selectedIds.size }),
-                  );
-                }}
+                onClick={() => toggleSelected(true)}
                 aria-label={t("page.enableSelectedAria")}
                 className="rounded-lg bg-primary px-3 py-1 text-xs text-primary-foreground hover:bg-primary/90"
               >
                 {t("page.enable")}
               </button>
               <button
-                onClick={() => {
-                  batchToggle(false);
-                  toast.success(
-                    t("page.disabledCount", { count: selectedIds.size }),
-                  );
-                }}
+                onClick={() => toggleSelected(false)}
                 aria-label={t("page.disableSelectedAria")}
                 className="rounded-lg bg-muted px-3 py-1 text-xs text-muted-foreground hover:bg-primary/10 hover:text-foreground"
               >

@@ -974,6 +974,14 @@ pub trait AgentAdapter: Send + Sync {
         }
     }
 
+    /// A file with a top-level `mcpServers` map that this agent reads only
+    /// while its own config at `scope` lists no MCP server. The first server
+    /// installed there makes the agent stop reading it, which
+    /// `install_to_agent` tells the user. Default: no such file.
+    fn mcp_fallback_path_for(&self, _scope: &ConfigScope) -> Option<PathBuf> {
+        None
+    }
+
     /// Resolve the hook config file for a given scope. Mirrors
     /// `mcp_config_path_for`.
     fn hook_config_path_for(&self, scope: &ConfigScope) -> Option<PathBuf> {
@@ -1029,6 +1037,10 @@ impl crate::models::AgentCapabilities {
     pub fn from_adapter(a: &dyn AgentAdapter) -> Self {
         let skill = !a.project_skill_dirs().is_empty();
         let remote_schema = a.remote_mcp_schema();
+        let hooks_supported = a.hook_format() != HookFormat::None;
+        let hook_events: std::collections::BTreeSet<&str> = hook_events::known_events()
+            .filter(|event| hooks_supported && a.translate_hook_event(event).is_some())
+            .collect();
         Self {
             project_install: crate::models::KindFlags {
                 skill,
@@ -1038,7 +1050,8 @@ impl crate::models::AgentCapabilities {
                 // dir (the binary itself is global), so CLI follows skill.
                 cli: skill,
             },
-            hooks_supported: a.hook_format() != HookFormat::None,
+            hooks_supported,
+            hook_events: hook_events.into_iter().map(String::from).collect(),
             mcp_supported: a
                 .mcp_config_path_for(&crate::models::ConfigScope::Global)
                 .is_some(),
@@ -1339,6 +1352,27 @@ mod tests {
                 "{name} vendor_baseline_packs"
             );
         }
+    }
+
+    /// The list the UI greys install targets out by, built from the same
+    /// `translate_hook_event` that `install_to_agent` refuses with.
+    #[test]
+    fn an_agent_lists_every_hook_event_it_has_an_equivalent_for() {
+        let events = |name: &str| {
+            let adapters = all_adapters();
+            let adapter = adapters.iter().find(|a| a.name() == name).unwrap();
+            crate::models::AgentCapabilities::from_adapter(adapter.as_ref()).hook_events
+        };
+        let lists = |events: &[String], event: &str| events.iter().any(|e| e == event);
+
+        let zcode = events("zcode");
+        // Its own name for the event, then Gemini's and Cursor's.
+        assert!(lists(&zcode, "Stop") && lists(&zcode, "AfterAgent") && lists(&zcode, "stop"));
+        // Claude runs hooks on this one, ZCode does not.
+        assert!(!lists(&zcode, "SubagentStop"));
+        assert!(lists(&events("claude"), "SubagentStop"));
+        // An agent without hooks lists nothing.
+        assert!(events("opencode").is_empty());
     }
 
     #[test]
