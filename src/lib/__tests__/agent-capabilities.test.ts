@@ -132,7 +132,9 @@ describe("installBlockReason", () => {
 
   it("returns null when nothing blocks the install", () => {
     expect(installBlockReason(GROK, "skill", GLOBAL)).toBeNull();
-    expect(installBlockReason(GROK, "mcp", PROJECT, "sse")).toBeNull();
+    expect(
+      installBlockReason(GROK, "mcp", PROJECT, { mcp_transport: "sse" }),
+    ).toBeNull();
     expect(installBlockReason(CLAUDE, "hook", GLOBAL)).toBeNull();
   });
 
@@ -184,12 +186,39 @@ describe("installBlockReason", () => {
   });
 
   it("reports scope before transport", () => {
-    expect(installBlockReason(WINDSURF, "mcp", PROJECT, "sse")).toBe(
-      "scope-unsupported",
-    );
-    expect(installBlockReason(CLAUDE, "mcp", GLOBAL, "sse")).toBe(
-      "transport-unsupported",
-    );
-    expect(installBlockReason(CLAUDE, "mcp", GLOBAL, "stdio")).toBeNull();
+    expect(
+      installBlockReason(WINDSURF, "mcp", PROJECT, { mcp_transport: "sse" }),
+    ).toBe("scope-unsupported");
+    expect(
+      installBlockReason(CLAUDE, "mcp", GLOBAL, { mcp_transport: "sse" }),
+    ).toBe("transport-unsupported");
+    expect(
+      installBlockReason(CLAUDE, "mcp", GLOBAL, { mcp_transport: "stdio" }),
+    ).toBeNull();
+  });
+
+  it("refuses a hook whose event the agent has no equivalent for", () => {
+    const zcode = agent("zcode", {
+      ...CLAUDE.capabilities,
+      hook_events: ["Stop", "AfterAgent"],
+    });
+    const hookOn = (event: string) => ({ name: `${event}:*:./notify.sh` });
+    expect(
+      installBlockReason(zcode, "hook", GLOBAL, hookOn("AfterAgent")),
+    ).toBeNull();
+    expect(
+      installBlockReason(zcode, "hook", GLOBAL, hookOn("SubagentStop")),
+    ).toBe("hook-event-unsupported");
+    // No event to read from the name: left to the backend.
+    expect(
+      installBlockReason(zcode, "hook", GLOBAL, { name: "./notify.sh" }),
+    ).toBeNull();
+    // The agent the hook sits on runs that event, listed or not.
+    expect(
+      installBlockReason(zcode, "hook", GLOBAL, {
+        ...hookOn("SubagentStop"),
+        agents: ["zcode"],
+      }),
+    ).toBeNull();
   });
 });

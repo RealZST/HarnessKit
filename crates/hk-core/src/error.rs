@@ -1,8 +1,41 @@
 use serde::Serialize;
 use std::fmt;
 
+/// A refusal the user can do something about. The UI words each one in the
+/// user's language, by its code; `Display` is the English the CLI prints.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "code", rename_all = "snake_case")]
+pub enum Refusal {
+    /// ZCode has plugins switched off as a whole, so none can be enabled.
+    ZcodePluginsOff,
+    /// A dsh patch row without an id, which no override can target.
+    DshRowWithoutId {
+        #[serde(skip)]
+        name: String,
+        #[serde(skip)]
+        source: String,
+    },
+}
+
+impl fmt::Display for Refusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::ZcodePluginsOff => write!(
+                f,
+                "Plugins are turned off in ZCode's config (`plugins.enabled` is false), \
+                 so no plugin can be enabled."
+            ),
+            Self::DshRowWithoutId { name, source } => write!(
+                f,
+                "the insert row for '{name}' has no id — add an `id:` to the row in \
+                 cordis.patch.yml so a patch override can target it ({source})"
+            ),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
-#[serde(tag = "kind", content = "message")]
+#[serde(into = "WireError")]
 pub enum HkError {
     /// Extension, agent, project, or config entry not found
     NotFound(String),
@@ -24,6 +57,47 @@ pub enum HkError {
     Validation(String),
     /// Catch-all for unexpected errors
     Internal(String),
+    /// The action is ruled out by a state the user can change
+    Refused(Refusal),
+}
+
+/// An error as the UI receives it: the variant as `kind`, its English wording
+/// as `message` and, for a refusal, the code the UI words it by.
+#[derive(Serialize)]
+struct WireError {
+    kind: &'static str,
+    message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    refusal: Option<Refusal>,
+}
+
+impl From<HkError> for WireError {
+    fn from(error: HkError) -> Self {
+        let (kind, message) = match error {
+            HkError::NotFound(message) => ("NotFound", message),
+            HkError::Network(message) => ("Network", message),
+            HkError::PermissionDenied(message) => ("PermissionDenied", message),
+            HkError::ConfigCorrupted(message) => ("ConfigCorrupted", message),
+            HkError::Conflict(message) => ("Conflict", message),
+            HkError::PathNotAllowed(message) => ("PathNotAllowed", message),
+            HkError::Database(message) => ("Database", message),
+            HkError::CommandFailed(message) => ("CommandFailed", message),
+            HkError::Validation(message) => ("Validation", message),
+            HkError::Internal(message) => ("Internal", message),
+            HkError::Refused(refusal) => {
+                return Self {
+                    kind: "Refused",
+                    message: refusal.to_string(),
+                    refusal: Some(refusal),
+                };
+            }
+        };
+        Self {
+            kind,
+            message,
+            refusal: None,
+        }
+    }
 }
 
 impl fmt::Display for HkError {
@@ -39,6 +113,7 @@ impl fmt::Display for HkError {
             Self::CommandFailed(msg) => write!(f, "Command failed: {msg}"),
             Self::Validation(msg) => write!(f, "Validation error: {msg}"),
             Self::Internal(msg) => write!(f, "Internal error: {msg}"),
+            Self::Refused(refusal) => write!(f, "{refusal}"),
         }
     }
 }
@@ -82,6 +157,25 @@ impl From<toml::de::Error> for HkError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_refusal_reaches_the_ui_with_its_code_and_other_errors_without_one() {
+        let refusal = Refusal::ZcodePluginsOff;
+        let refused = serde_json::to_value(HkError::Refused(refusal.clone())).unwrap();
+        assert_eq!(
+            refused,
+            serde_json::json!({
+                "kind": "Refused",
+                "message": refusal.to_string(),
+                "refusal": { "code": "zcode_plugins_off" },
+            })
+        );
+        let other = serde_json::to_value(HkError::NotFound("x".into())).unwrap();
+        assert_eq!(
+            other,
+            serde_json::json!({ "kind": "NotFound", "message": "x" })
+        );
+    }
 
     #[test]
     fn test_from_rusqlite_error() {

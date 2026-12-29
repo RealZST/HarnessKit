@@ -65,14 +65,31 @@ describe("extension-store toggle", () => {
     vi.mocked(api.toggleExtension).mockResolvedValue({
       redacted_secret_keys: [],
     });
-    const projectRow = useExtensionStore
+    const [projectRow] = useExtensionStore
       .getState()
       .grouped()
-      .find((g) => g.scope.type === "project");
+      .filter((g) => g.scope.type === "project");
 
-    await useExtensionStore.getState().toggle(projectRow?.groupKey ?? "", true);
+    await useExtensionStore.getState().toggle(projectRow, true);
 
     expect(vi.mocked(api.toggleExtension).mock.calls).toEqual([["m2", true]]);
+  });
+
+  it("a refused toggle resolves to the copy with the backend's error, and puts the switch back", async () => {
+    useExtensionStore.setState({ extensions: [linearMcp] });
+    const [group] = useExtensionStore.getState().grouped();
+    const refused = {
+      kind: "Refused",
+      message: "Plugins are turned off in ZCode's config",
+      refusal: { code: "zcode_plugins_off" },
+    };
+    vi.mocked(api.toggleExtension).mockRejectedValue(refused);
+    vi.mocked(api.listExtensions).mockResolvedValue([linearMcp]);
+
+    const failures = await useExtensionStore.getState().toggle(group, true);
+
+    expect(failures).toEqual([{ row: linearMcp, error: refused }]);
+    expect(useExtensionStore.getState().extensions[0].enabled).toBe(false);
   });
 
   // Legacy snapshots only: disable is lossless now, but a server disabled by
@@ -82,13 +99,13 @@ describe("extension-store toggle", () => {
   // never saw it.
   it("toggle surfaces a warning toast when re-enable reports redacted secrets", async () => {
     useExtensionStore.setState({ extensions: [linearMcp] });
-    const groupKey = useExtensionStore.getState().grouped()[0].groupKey;
+    const [group] = useExtensionStore.getState().grouped();
     vi.mocked(api.toggleExtension).mockResolvedValue({
       redacted_secret_keys: ["API_KEY"],
     });
     const warnSpy = vi.spyOn(toast, "warning").mockImplementation(() => {});
 
-    await useExtensionStore.getState().toggle(groupKey, true);
+    await useExtensionStore.getState().toggle(group, true);
 
     expect(warnSpy).toHaveBeenCalledTimes(1);
     expect(warnSpy.mock.calls[0][0]).toContain("API_KEY");
@@ -97,13 +114,13 @@ describe("extension-store toggle", () => {
 
   it("stays quiet when no secrets came back redacted", async () => {
     useExtensionStore.setState({ extensions: [linearMcp] });
-    const groupKey = useExtensionStore.getState().grouped()[0].groupKey;
+    const [group] = useExtensionStore.getState().grouped();
     vi.mocked(api.toggleExtension).mockResolvedValue({
       redacted_secret_keys: [],
     });
     const warnSpy = vi.spyOn(toast, "warning").mockImplementation(() => {});
 
-    await useExtensionStore.getState().toggle(groupKey, true);
+    await useExtensionStore.getState().toggle(group, true);
 
     expect(warnSpy).not.toHaveBeenCalled();
   });
@@ -179,7 +196,7 @@ describe("extension-store installPairs", () => {
     vi.resetAllMocks();
     vi.mocked(api.installToAgent).mockResolvedValue({
       name: "timer",
-      matcher_copied_as_written: null,
+      notice: null,
     });
     vi.mocked(api.listExtensions).mockResolvedValue([]);
     vi.mocked(api.getAllTags).mockResolvedValue([]);
@@ -195,15 +212,19 @@ describe("extension-store installPairs", () => {
     );
     const onResult = vi.fn();
     const gemini = { ...pair, targetAgent: "gemini" };
+    const matcherCopied = {
+      code: "matcher_copied_as_written",
+      matcher: "Bash",
+    } as const;
     vi.mocked(api.installToAgent)
-      .mockResolvedValueOnce({ name: "t", matcher_copied_as_written: "Bash" })
+      .mockResolvedValueOnce({ name: "t", notice: matcherCopied })
       .mockRejectedValueOnce('{"kind":"Io","message":"Permission denied"}');
     const run = useExtensionStore
       .getState()
       .installPairs([pair, gemini], { type: "global" }, { onResult });
     await vi.waitFor(() => expect(onResult).toHaveBeenCalledTimes(2));
     expect(onResult).toHaveBeenNthCalledWith(1, pair, {
-      matcherCopiedAsWritten: "Bash",
+      notice: matcherCopied,
     });
     expect(onResult).toHaveBeenNthCalledWith(2, gemini, {
       error: "Permission denied",

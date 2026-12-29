@@ -78,7 +78,7 @@ const onClaude = ext({ id: "pdf-claude" });
 beforeEach(() => {
   installToAgent
     .mockReset()
-    .mockResolvedValue({ name: "new-id", matcher_copied_as_written: null });
+    .mockResolvedValue({ name: "new-id", notice: null });
   useAgentStore.setState({
     agents: [agent("claude"), agent("codex")],
     agentOrder: ["claude", "codex"],
@@ -103,7 +103,10 @@ describe("BulkInstallDialog", () => {
       agentOrder: ["claude", "codex", "gemini"],
     } as never);
     installToAgent
-      .mockResolvedValueOnce("pdf")
+      .mockResolvedValueOnce({
+        name: "pdf",
+        notice: { code: "mcp_fallback_unread", file: "~/.agents/mcp.json" },
+      })
       .mockRejectedValueOnce('{"kind":"Io","message":"Permission denied"}');
     render(
       <BulkInstallDialog
@@ -134,6 +137,12 @@ describe("BulkInstallDialog", () => {
     expect(screen.getByText("1 installed")).toBeInTheDocument();
     expect(screen.getByText(/1 failed/)).toBeInTheDocument();
     expect(screen.getByText("Permission denied")).toBeInTheDocument();
+    // An install that went through with something to tell the user.
+    expect(
+      screen.getByText(
+        "Codex no longer reads ~/.agents/mcp.json; add the servers in it if you still need them",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("re-installs onto agents that already have a copy when overwrite is on", async () => {

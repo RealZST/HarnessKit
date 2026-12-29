@@ -455,6 +455,27 @@ const GROK_EVENTS: &[EventMapping] = &[
     },
 ];
 
+/// Every agent's table, in the order a source event is looked up in.
+const EVENT_TABLES: &[&[EventMapping]] = &[
+    CLAUDE_EVENTS,
+    GEMINI_EVENTS,
+    CURSOR_EVENTS,
+    COPILOT_EVENTS,
+    WINDSURF_EVENTS,
+    HERMES_EVENTS,
+    KIRO_EVENTS,
+    GROK_EVENTS,
+];
+
+/// Every event name a hook on disk can carry: each agent's own names and the
+/// canonical ones. No other name translates to any agent.
+pub fn known_events() -> impl Iterator<Item = &'static str> {
+    EVENT_TABLES
+        .iter()
+        .flat_map(|table| table.iter().map(|mapping| mapping.agent))
+        .chain(CANONICAL_EVENTS.iter().copied())
+}
+
 /// Translate an event name from any agent's convention to the target agent's convention.
 /// Returns None if the event has no equivalent in the target agent.
 fn translate(
@@ -481,102 +502,53 @@ fn translate(
         .map(|m| m.agent.to_string())
 }
 
+/// Translate an event name, whichever agent it comes from, to the agent
+/// `to_table` belongs to.
+fn translate_to(event: &str, to_table: &[EventMapping]) -> Option<String> {
+    EVENT_TABLES
+        .iter()
+        .find_map(|from_table| translate(event, from_table, to_table))
+}
+
 /// Translate an event name to Claude/Codex convention.
 pub fn to_claude(event: &str) -> Option<String> {
-    // Try all source tables
-    translate(event, CLAUDE_EVENTS, CLAUDE_EVENTS)
-        .or_else(|| translate(event, GEMINI_EVENTS, CLAUDE_EVENTS))
-        .or_else(|| translate(event, CURSOR_EVENTS, CLAUDE_EVENTS))
-        .or_else(|| translate(event, COPILOT_EVENTS, CLAUDE_EVENTS))
-        .or_else(|| translate(event, WINDSURF_EVENTS, CLAUDE_EVENTS))
-        .or_else(|| translate(event, HERMES_EVENTS, CLAUDE_EVENTS))
-        .or_else(|| translate(event, KIRO_EVENTS, CLAUDE_EVENTS))
-        .or_else(|| translate(event, GROK_EVENTS, CLAUDE_EVENTS))
+    translate_to(event, CLAUDE_EVENTS)
 }
 
 /// Translate an event name to Gemini convention.
 pub fn to_gemini(event: &str) -> Option<String> {
-    translate(event, GEMINI_EVENTS, GEMINI_EVENTS)
-        .or_else(|| translate(event, CLAUDE_EVENTS, GEMINI_EVENTS))
-        .or_else(|| translate(event, CURSOR_EVENTS, GEMINI_EVENTS))
-        .or_else(|| translate(event, COPILOT_EVENTS, GEMINI_EVENTS))
-        .or_else(|| translate(event, WINDSURF_EVENTS, GEMINI_EVENTS))
-        .or_else(|| translate(event, HERMES_EVENTS, GEMINI_EVENTS))
-        .or_else(|| translate(event, KIRO_EVENTS, GEMINI_EVENTS))
-        .or_else(|| translate(event, GROK_EVENTS, GEMINI_EVENTS))
+    translate_to(event, GEMINI_EVENTS)
 }
 
 /// Translate an event name to Cursor convention.
 pub fn to_cursor(event: &str) -> Option<String> {
-    translate(event, CURSOR_EVENTS, CURSOR_EVENTS)
-        .or_else(|| translate(event, CLAUDE_EVENTS, CURSOR_EVENTS))
-        .or_else(|| translate(event, GEMINI_EVENTS, CURSOR_EVENTS))
-        .or_else(|| translate(event, COPILOT_EVENTS, CURSOR_EVENTS))
-        .or_else(|| translate(event, WINDSURF_EVENTS, CURSOR_EVENTS))
-        .or_else(|| translate(event, HERMES_EVENTS, CURSOR_EVENTS))
-        .or_else(|| translate(event, KIRO_EVENTS, CURSOR_EVENTS))
-        .or_else(|| translate(event, GROK_EVENTS, CURSOR_EVENTS))
+    translate_to(event, CURSOR_EVENTS)
 }
 
 /// Translate an event name to Copilot convention.
 pub fn to_copilot(event: &str) -> Option<String> {
-    translate(event, COPILOT_EVENTS, COPILOT_EVENTS)
-        .or_else(|| translate(event, CLAUDE_EVENTS, COPILOT_EVENTS))
-        .or_else(|| translate(event, GEMINI_EVENTS, COPILOT_EVENTS))
-        .or_else(|| translate(event, CURSOR_EVENTS, COPILOT_EVENTS))
-        .or_else(|| translate(event, WINDSURF_EVENTS, COPILOT_EVENTS))
-        .or_else(|| translate(event, HERMES_EVENTS, COPILOT_EVENTS))
-        .or_else(|| translate(event, KIRO_EVENTS, COPILOT_EVENTS))
-        .or_else(|| translate(event, GROK_EVENTS, COPILOT_EVENTS))
+    translate_to(event, COPILOT_EVENTS)
 }
 
 /// Translate an event name to Windsurf convention.
 pub fn to_windsurf(event: &str) -> Option<String> {
-    translate(event, WINDSURF_EVENTS, WINDSURF_EVENTS)
-        .or_else(|| translate(event, CLAUDE_EVENTS, WINDSURF_EVENTS))
-        .or_else(|| translate(event, GEMINI_EVENTS, WINDSURF_EVENTS))
-        .or_else(|| translate(event, CURSOR_EVENTS, WINDSURF_EVENTS))
-        .or_else(|| translate(event, COPILOT_EVENTS, WINDSURF_EVENTS))
-        .or_else(|| translate(event, HERMES_EVENTS, WINDSURF_EVENTS))
-        .or_else(|| translate(event, KIRO_EVENTS, WINDSURF_EVENTS))
-        .or_else(|| translate(event, GROK_EVENTS, WINDSURF_EVENTS))
+    translate_to(event, WINDSURF_EVENTS)
 }
 
 /// Translate an event name to Hermes convention.
 pub fn to_hermes(event: &str) -> Option<String> {
-    translate(event, HERMES_EVENTS, HERMES_EVENTS)
-        .or_else(|| translate(event, CLAUDE_EVENTS, HERMES_EVENTS))
-        .or_else(|| translate(event, GEMINI_EVENTS, HERMES_EVENTS))
-        .or_else(|| translate(event, CURSOR_EVENTS, HERMES_EVENTS))
-        .or_else(|| translate(event, COPILOT_EVENTS, HERMES_EVENTS))
-        .or_else(|| translate(event, WINDSURF_EVENTS, HERMES_EVENTS))
-        .or_else(|| translate(event, KIRO_EVENTS, HERMES_EVENTS))
-        .or_else(|| translate(event, GROK_EVENTS, HERMES_EVENTS))
+    translate_to(event, HERMES_EVENTS)
 }
 
 /// Translate an event name to Kiro IDE convention.
 pub fn to_kiro(event: &str) -> Option<String> {
-    translate(event, KIRO_EVENTS, KIRO_EVENTS)
-        .or_else(|| translate(event, CLAUDE_EVENTS, KIRO_EVENTS))
-        .or_else(|| translate(event, GEMINI_EVENTS, KIRO_EVENTS))
-        .or_else(|| translate(event, CURSOR_EVENTS, KIRO_EVENTS))
-        .or_else(|| translate(event, COPILOT_EVENTS, KIRO_EVENTS))
-        .or_else(|| translate(event, WINDSURF_EVENTS, KIRO_EVENTS))
-        .or_else(|| translate(event, HERMES_EVENTS, KIRO_EVENTS))
-        .or_else(|| translate(event, GROK_EVENTS, KIRO_EVENTS))
+    translate_to(event, KIRO_EVENTS)
 }
 
 /// Translate an event name to Grok Build convention (Claude PascalCase
 /// plus Grok-only events).
 pub fn to_grok(event: &str) -> Option<String> {
-    translate(event, GROK_EVENTS, GROK_EVENTS)
-        .or_else(|| translate(event, CLAUDE_EVENTS, GROK_EVENTS))
-        .or_else(|| translate(event, GEMINI_EVENTS, GROK_EVENTS))
-        .or_else(|| translate(event, CURSOR_EVENTS, GROK_EVENTS))
-        .or_else(|| translate(event, COPILOT_EVENTS, GROK_EVENTS))
-        .or_else(|| translate(event, WINDSURF_EVENTS, GROK_EVENTS))
-        .or_else(|| translate(event, HERMES_EVENTS, GROK_EVENTS))
-        .or_else(|| translate(event, KIRO_EVENTS, GROK_EVENTS))
+    translate_to(event, GROK_EVENTS)
 }
 
 /// The events ZCode runs, under Claude's names. Its config schema rejects any

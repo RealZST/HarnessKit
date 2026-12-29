@@ -3,6 +3,7 @@ import { Check, Loader2, TriangleAlert, X } from "lucide-react";
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { extensionDisplayName } from "@/components/extensions/extension-name";
+import { installNoticeText } from "@/components/extensions/install-notice";
 import { AgentMascot } from "@/components/shared/agent-mascot/agent-mascot";
 import { KindBadge } from "@/components/shared/kind-badge";
 import { ProjectTag } from "@/components/shared/project-tag";
@@ -42,6 +43,7 @@ const REASON_KEY = {
   "global-hook-blocked": "bulkInstall.reason.globalHookBlocked",
   "scope-unsupported": "bulkInstall.reason.scopeUnsupported",
   "transport-unsupported": "bulkInstall.reason.transportUnsupported",
+  "hook-event-unsupported": "bulkInstall.reason.hookEventUnsupported",
   source: "bulkInstall.sourceCopy",
   duplicate: "bulkInstall.reason.includedElsewhere",
   "no-source": "bulkInstall.reason.noSource",
@@ -207,8 +209,7 @@ export function BulkInstallDialog({
   const close = done ? onDone : onClose;
   const installedCount = run?.results.filter((r) => !r.error).length ?? 0;
   const failedCount = (run?.results.length ?? 0) - installedCount;
-  const notable =
-    run?.results.filter((r) => r.error || r.matcherCopiedAsWritten) ?? [];
+  const notable = run?.results.filter((r) => r.error || r.notice) ?? [];
   const runSkipped = run ? countSkipped(run) : 0;
   const notRun = done && run ? run.pairs.length - run.results.length : 0;
 
@@ -392,11 +393,13 @@ export function BulkInstallDialog({
                 {notable.length > 0 && (
                   <ul className="space-y-1 pt-1 text-xs">
                     {notable.map((r) => {
-                      const detail =
-                        r.error ??
-                        t("bulkInstall.matcherCopied", {
-                          matcher: r.matcherCopiedAsWritten,
-                        });
+                      const detail = r.notice
+                        ? installNoticeText(
+                            r.notice,
+                            "row",
+                            agentDisplayName(r.pair.targetAgent),
+                          )
+                        : r.error;
                       return (
                         <li
                           key={`${r.pair.sourceId}:${r.pair.targetAgent}`}

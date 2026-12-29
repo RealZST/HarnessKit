@@ -1,4 +1,10 @@
-import type { AgentInfo, ExtensionKind, McpTransport } from "@/lib/types";
+import {
+  type AgentInfo,
+  type Extension,
+  type ExtensionKind,
+  hookEventName,
+  type McpTransport,
+} from "@/lib/types";
 import type { ScopeValue } from "@/stores/scope-store";
 
 /** Whether `agent` can receive an MCP server of the given transport.
@@ -17,6 +23,24 @@ export function canReceiveMcpTransport(
   const flags = agent?.capabilities?.mcp_remote;
   if (!flags) return false;
   return transport === "http" ? flags.http : flags.sse;
+}
+
+/** Whether `agent` has an event for the one `hook` runs on.
+ *
+ *  `capabilities.hook_events` holds every event name the backend can
+ *  translate to this agent, whichever agent's wording it is in, and
+ *  `install_to_agent` refuses a hook on any other. The agent the hook sits
+ *  on runs that event whether or not the list knows it. A name that is not
+ *  `event:matcher:command` carries no event to judge, and neither does an
+ *  absent list: both are left to that refusal. */
+export function canReceiveHookEvent(
+  agent: AgentInfo | undefined,
+  hook: Partial<Pick<Extension, "name" | "agents">> | undefined,
+): boolean {
+  if (agent && hook?.agents?.includes(agent.name)) return true;
+  const event = hook?.name ? hookEventName(hook.name) : null;
+  const events = agent?.capabilities?.hook_events;
+  return !event || !events || events.includes(event);
 }
 
 /** Whether this plugin ships WITH its agent and so cannot be deleted.
@@ -66,13 +90,17 @@ export type InstallBlockReason =
   | "mcp-unsupported"
   | "global-hook-blocked"
   | "scope-unsupported"
-  | "transport-unsupported";
+  | "transport-unsupported"
+  | "hook-event-unsupported";
 
 /** Why `agent` cannot take an install of `kind` at `target`, or null when
  *  it can. The one gate behind both the detail panel's agent tiles and the
  *  bulk install plan, so a tile greyed out in one place is skipped for the
  *  same reason in the other. Checks run most-specific first: an agent with
  *  no hooks at all reports that, not the global-hook flag.
+ *
+ *  `source` is the copy that would be installed: an MCP server's transport
+ *  and a hook's event can each rule an agent out.
  *
  *  `global-hook-blocked` covers agents that load workspace hooks only, so
  *  it fires for a Global target and lets project targets through. Every
@@ -82,7 +110,7 @@ export function installBlockReason(
   agent: AgentInfo | undefined,
   kind: ExtensionKind,
   target: ScopeValue,
-  mcpTransport?: McpTransport,
+  source?: Partial<Pick<Extension, "name" | "agents" | "mcp_transport">>,
 ): InstallBlockReason | null {
   if (!INSTALLABLE_KINDS.has(kind)) return "kind-unsupported";
   // Adapters with no MCP writer (PenguinHarness, Rovo CLI) report MCP as
@@ -95,8 +123,10 @@ export function installBlockReason(
       return "global-hook-blocked";
   }
   if (!canInstallAtScope(agent, kind, target)) return "scope-unsupported";
-  if (kind === "mcp" && !canReceiveMcpTransport(agent, mcpTransport))
+  if (kind === "mcp" && !canReceiveMcpTransport(agent, source?.mcp_transport))
     return "transport-unsupported";
+  if (kind === "hook" && !canReceiveHookEvent(agent, source))
+    return "hook-event-unsupported";
   return null;
 }
 

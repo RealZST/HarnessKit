@@ -437,6 +437,11 @@ pub struct AgentCapabilities {
     /// No shipped adapter sets this to false today; the capability matrix
     /// test pins per-agent values.
     pub global_hook_install: bool,
+    /// Every hook event name, in any agent's wording, that this agent has an
+    /// event for. `install_to_agent` refuses a hook on any other event, so
+    /// the UI greys the agent out for it instead.
+    #[serde(default)]
+    pub hook_events: Vec<String>,
     /// Which remote MCP transports the agent's config can express
     /// (derived from `AgentAdapter::remote_mcp_schema`). Gates installing
     /// http/sse MCP servers to this agent.

@@ -18,7 +18,7 @@ Claude Code 在调用工具前运行 hook，使用的是 `PreToolUse` 事件。G
 ## HarnessKit 怎么做
 
 1. **读取**。HarnessKit 从来源 agent 读取 hook 的事件、matcher 和命令，其他内容（例如超时）都不会带过去。
-2. **转换事件**。在一张以 Claude Code 事件名为键的表中查找该事件。若目标没有对应的事件，安装失败并给出原因，例如「Hook event 'Stop' is not supported by hermes」。
+2. **转换事件**。在一张以 Claude Code 事件名为键的表中查找该事件。若目标没有对应的事件，该 hook 无法安装到目标：**安装到智能体**下该 agent 的按钮置灰，悬停提示中给出事件名称。
 3. **转换 matcher**。Codex、Copilot、Grok Build、Qoder、Qoder CN 和 ZCode 按 Claude Code 的工具名称匹配，matcher 原样写入。hook 安装到 Cursor 或 Gemini CLI，或者来自这两个 agent 时，HarnessKit 会改写其中已知的工具名称：`Bash` 在 Cursor 中改为 `Shell`，在 Gemini CLI 中改为 `run_shell_command`。
 4. **追加**。在目标的 hook 文件中，把命令添加到转换后的事件下。已有的命令不会重复添加。
 
@@ -31,7 +31,7 @@ Claude Code 在调用工具前运行 hook，使用的是 `PreToolUse` 事件。G
 | `PreToolUse` | Hermes | `pre_tool_call` |
 | `UserPromptSubmit` | Gemini CLI | `BeforeAgent` |
 | `Stop` | Devin Desktop | `post_cascade_response` |
-| `Stop` | Hermes | 没有，安装失败 |
+| `Stop` | Hermes | 没有，Hermes 置灰 |
 
 HarnessKit 支持 12 个 agent 的 hook：Claude Code、Codex、Gemini CLI、Cursor、Copilot、Devin Desktop、Hermes、Kiro、Grok Build、Qoder、Qoder CN 和 ZCode。其中 Codex、Copilot、Kiro、Grok Build、Qoder、Qoder CN 和 ZCode 与 Claude Code 共有的事件，使用的就是 Claude Code 的名称。
 
@@ -95,7 +95,7 @@ Grok Build 有 `disabled-hooks` 文件，Kiro 和 ZCode 的每个 hook 都有 `e
 - `crates/hk-core/src/service.rs` 在安装时转换事件和 matcher。
 - `crates/hk-core/src/deployer.rs` 每种 hook 格式一个写入器。
 - `crates/hk-core/src/manager.rs` 负责启用和禁用 hook。
-- `src/lib/agent-capabilities.ts` 按是否支持 hook、是否支持该范围，把**安装到智能体**下的 agent 按钮置灰，不看事件。
+- `src/lib/agent-capabilities.ts` 按是否支持 hook、是否支持该范围、是否有对应的事件，把**安装到智能体**下的 agent 按钮置灰。
 
 ## 延伸阅读
 

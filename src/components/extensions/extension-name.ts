@@ -24,10 +24,3 @@ export function extensionDisplayName(
   }
   return name;
 }
-
-/** Event segment of an `event:matcher:command` hook name; null for names
- *  stored in any other shape (a bare one-liner is not an event). */
-export function hookEventName(name: string): string | null {
-  const parts = name.split(":");
-  return parts.length >= 3 ? parts[0] : null;
-}

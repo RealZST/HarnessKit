@@ -111,6 +111,13 @@ export function logicalExtensionName(ext: Extension): string {
   return ext.name;
 }
 
+/** Event segment of an `event:matcher:command` hook name; null for names
+ *  stored in any other shape (a bare one-liner is not an event). */
+export function hookEventName(name: string): string | null {
+  const parts = name.split(":");
+  return parts.length >= 3 ? parts[0] : null;
+}
+
 /** Same kind and logical name, whatever the source, agent or scope: what an
  *  agent treats as one extension, since a second one would overwrite it. */
 export function sharesKindAndName(a: Extension, b: Extension): boolean {
@@ -309,6 +316,10 @@ export interface AgentCapabilities {
    *  agent. Absent on responses from older backends — treat as true. */
   mcp_supported?: boolean;
   global_hook_install: boolean;
+  /** Every hook event name, in any agent's wording, that this agent has an
+   *  event for. Absent on responses from older backends — a hook's event is
+   *  then judged at install time only. */
+  hook_events?: string[];
   /** Which remote MCP transports the agent's config can express. Absent
    *  on responses from pre-transport backends — treat as stdio-only. */
   mcp_remote?: RemoteTransportFlags;
@@ -513,12 +524,19 @@ export interface InstallResult {
   skipped?: boolean;
 }
 
+/** Something to tell the user about an install that went through. */
+export type InstallNotice =
+  /** Part of a hook's matcher was not rewritten in the target agent's tool
+   *  names. */
+  | { code: "matcher_copied_as_written"; matcher: string }
+  /** The target agent read MCP servers from `file` only while its own
+   *  config listed none, so it no longer loads the ones `file` lists. */
+  | { code: "mcp_fallback_unread"; file: string };
+
 /** What a cross-agent install deployed. */
 export interface AgentInstall {
   name: string;
-  /** A hook matcher part of which was not rewritten in the target agent's
-   *  tool names. */
-  matcher_copied_as_written: string | null;
+  notice: InstallNotice | null;
 }
 
 export interface ToggleOutcome {

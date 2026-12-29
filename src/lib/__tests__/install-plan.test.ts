@@ -153,6 +153,51 @@ describe("buildInstallPlan", () => {
     ]);
   });
 
+  it("counts an agent that already holds the hook as installed, whatever event its copy is on", () => {
+    // One row per command: Claude's newer copy runs on SubagentStop, ZCode's
+    // on Stop, and neither ZCode nor Kiro has a SubagentStop.
+    const g = group({
+      groupKey: "hook-a",
+      kind: "hook",
+      instances: [
+        ext({
+          id: "h1",
+          kind: "hook",
+          name: "SubagentStop:*:./notify.sh",
+          updated_at: "2026-02-01",
+        }),
+        ext({
+          id: "h2",
+          kind: "hook",
+          name: "Stop:*:./notify.sh",
+          agents: ["zcode"],
+        }),
+      ],
+    });
+    const stopOnly = (name: string) =>
+      agent({
+        name,
+        capabilities: {
+          project_install: { skill: true, mcp: true, hook: true, cli: true },
+          hooks_supported: true,
+          global_hook_install: true,
+          mcp_remote: { http: true, sse: true },
+          hook_events: ["Stop"],
+        },
+      });
+    const { skipped, pairs } = buildInstallPlan(
+      [g],
+      [stopOnly("zcode"), stopOnly("kiro")],
+      g.instances,
+      GLOBAL,
+    );
+    expect(pairs).toEqual([]);
+    expect(skipped.map((s) => [s.targetAgent, s.reason])).toEqual([
+      ["zcode", "already-installed"],
+      ["kiro", "hook-event-unsupported"],
+    ]);
+  });
+
   it("expands a CLI bundle to its children, deduped by name+kind", () => {
     const cliInst = ext({
       id: "cli-1",

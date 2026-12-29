@@ -7,6 +7,7 @@ import {
   type ConfigScope,
   type Extension,
   type GroupedExtension,
+  type InstallNotice,
   scopeKey,
   sharesKindAndName,
 } from "@/lib/types";
@@ -29,7 +30,7 @@ export interface InstallPair extends InstallItemRef {
 /** How one pair of a run ended. Neither field set means a clean install. */
 export interface InstallOutcome {
   error?: string;
-  matcherCopiedAsWritten?: string;
+  notice?: InstallNotice;
 }
 
 export type InstallSkipReason =
@@ -143,14 +144,10 @@ export function buildInstallPlan(
           ...(via !== undefined && { via }),
         });
 
-      const reason = installBlockReason(
-        agent,
-        group.kind,
-        target,
-        group.instances[0]?.mcp_transport,
-      );
-      // Block reasons win over "already installed": a kind nobody can
-      // take reads the same on every agent, including the one that has it.
+      // What the agent cannot take at all wins over "already installed":
+      // a kind nobody can take reads the same on every agent, including
+      // the one that has it.
+      const reason = installBlockReason(agent, group.kind, target);
       if (reason) {
         skip(reason);
         continue;
@@ -188,17 +185,19 @@ export function buildInstallPlan(
           skip("already-installed", item);
           continue;
         }
-        if (item) {
-          const childReason = installBlockReason(
-            agent,
-            item.kind,
-            target,
-            item.mcp_transport,
-          );
-          if (childReason) {
-            skip(childReason, item);
-            continue;
-          }
+        // What this copy needs of the agent (a transport, a hook event) is
+        // judged last: an agent that already holds one is not short of it.
+        // A row's copies share its scope, so its source is simply its
+        // newest, the copy the detail panel's tiles judge too.
+        const sourceReason = installBlockReason(
+          agent,
+          source.kind,
+          target,
+          source,
+        );
+        if (sourceReason) {
+          skip(sourceReason, item);
+          continue;
         }
         const key = `${source.kind}\0${source.name}\0${agent.name}`;
         const via = planned.get(key);
@@ -239,7 +238,7 @@ function preferredScope(copies: Extension[], target: ConfigScope): Extension[] {
 
 /** The most recently modified copy (the scanner stamps `updated_at` from
  *  the file's mtime); ties keep list order. */
-function newest(copies: Extension[]): Extension | undefined {
+export function newest(copies: Extension[]): Extension | undefined {
   return copies.reduce<Extension | undefined>(
     (best, c) => (!best || c.updated_at > best.updated_at ? c : best),
     undefined,

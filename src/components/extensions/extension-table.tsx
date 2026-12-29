@@ -28,8 +28,8 @@ import {
   visibleAgents,
 } from "@/stores/extension-helpers";
 import { useExtensionStore } from "@/stores/extension-store";
-import { toast } from "@/stores/toast-store";
 import { extensionDisplayName } from "./extension-name";
+import { toggleGroup } from "./toggle-feedback";
 
 const col = createColumnHelper<GroupedExtension>();
 
@@ -80,7 +80,6 @@ export function ExtensionTable({
 
   // Subscribe to trigger re-render; accessed via getState() in cell renderers
   useExtensionStore((s) => s.updateStatuses);
-  const toggle = useExtensionStore((s) => s.toggle);
   // `scope` and `enabledAgents` are in the dep list because the name and
   // badge cells render through them; the rest read via getState().
   // Under All, two rows can share a name, so their labels name the project.
@@ -237,22 +236,9 @@ export function ExtensionTable({
           const ext = info.row.original;
           return (
             <button
-              onClick={async (e) => {
+              onClick={(e) => {
                 e.stopPropagation();
-                const toastName = extensionDisplayName(ext.kind, ext.name);
-                const action = ext.enabled
-                  ? t("table.disabled")
-                  : t("table.enabled");
-                const ok = await toggle(ext.groupKey, !ext.enabled);
-                if (ok) {
-                  toast.success(
-                    t("table.toggleSuccess", { name: toastName, action }),
-                  );
-                } else {
-                  toast.error(
-                    t("table.toggleFailed", { name: toastName, action }),
-                  );
-                }
+                toggleGroup(ext);
               }}
               aria-label={t("table.toggle", { name: rowLabel(ext) })}
               className={
@@ -275,7 +261,6 @@ export function ExtensionTable({
       selectAll,
       clearSelection,
       handleCheckboxChange,
-      toggle,
       scope,
       rowLabel,
       t,

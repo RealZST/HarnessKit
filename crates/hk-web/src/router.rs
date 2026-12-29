@@ -63,6 +63,7 @@ impl From<HkError> for ApiError {
             HkError::CommandFailed(_) => StatusCode::INTERNAL_SERVER_ERROR,
             HkError::Validation(_) => StatusCode::BAD_REQUEST,
             HkError::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
+            HkError::Refused(_) => StatusCode::CONFLICT,
         };
         Self(status, e)
     }

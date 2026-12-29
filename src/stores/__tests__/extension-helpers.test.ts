@@ -269,14 +269,14 @@ describe("pendingUpdates", () => {
 // ---------------------------------------------------------------------------
 
 describe("expandGroupKeys", () => {
-  it("expands group keys into instance IDs", () => {
+  it("expands group keys into their instances", () => {
     const a = { ...baseExt, id: "ext-1", agents: ["claude"] };
     const b = { ...baseExt, id: "ext-2", agents: ["cursor"] };
     const groups = buildGroups([a, b]);
     const key = groups[0].groupKey;
 
-    const ids = expandGroupKeys(groups, new Set([key]));
-    expect(ids.sort()).toEqual(["ext-1", "ext-2"]);
+    const rows = expandGroupKeys(groups, new Set([key]));
+    expect(rows.map((e) => e.id).sort()).toEqual(["ext-1", "ext-2"]);
   });
 
   it("ignores unselected groups", () => {
@@ -286,8 +286,8 @@ describe("expandGroupKeys", () => {
     // biome-ignore lint/style/noNonNullAssertion: test asserts the group exists; failing the find should fail the test.
     const keyA = groups.find((g) => g.name === "skill-a")!.groupKey;
 
-    const ids = expandGroupKeys(groups, new Set([keyA]));
-    expect(ids).toEqual(["ext-1"]);
+    const rows = expandGroupKeys(groups, new Set([keyA]));
+    expect(rows.map((e) => e.id)).toEqual(["ext-1"]);
   });
 
   it("returns empty array when no keys are selected", () => {

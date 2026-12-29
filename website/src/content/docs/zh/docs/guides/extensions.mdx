@@ -103,7 +103,7 @@ skill、MCP server、hook 和 CLI 都可以安装到另一个 agent。安装 CLI
 
 :::caution[hook]
 - 各 agent 的工具名称不同。安装到 Cursor 和 Gemini CLI 时，HarnessKit 会改写 hook 的 matcher 中的工具名称。matcher 按原样写入时会给出提示，请在该 agent 的 hook 文件中检查。
-- agent 没有对应的事件时，安装会失败，并提示原因。
+- 没有对应事件的 agent 会置灰，悬停时显示原因。
 :::
 
 ## 批量操作
