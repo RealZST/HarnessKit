@@ -477,21 +477,16 @@ mod tests {
         assert_eq!(codex.len(), 1);
     }
     #[test]
-    fn concurrent_syncs_from_separate_connections_all_succeed() {
-        let (_store, dir) = test_store();
-        let db_path = dir.path().join("test.db");
-        let start = std::sync::Barrier::new(8);
-        std::thread::scope(|scope| {
-            for _ in 0..8 {
-                scope.spawn(|| {
-                    let store = Store::open(&db_path).unwrap();
-                    start.wait();
-                    for _ in 0..10 {
-                        store.sync_extensions(&[sample_extension()]).unwrap();
-                    }
-                });
-            }
-        });
+    fn a_sync_waits_for_another_connection_to_finish_writing() {
+        let (writer, dir) = test_store();
+        let waiting = Store::open(&dir.path().join("test.db")).unwrap();
+        writer.conn.execute_batch("BEGIN IMMEDIATE").unwrap();
+
+        let sync = std::thread::spawn(move || waiting.sync_extensions(&[sample_extension()]));
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        writer.conn.execute_batch("COMMIT").unwrap();
+
+        sync.join().unwrap().unwrap();
     }
     #[test]
     fn failed_migration_leaves_the_schema_unchanged() {
